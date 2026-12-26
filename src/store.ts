@@ -997,23 +997,26 @@ export class Store {
    * door this whole project exists to shut.
    */
   releaseObligation(obligationId: string, planHash: string): { released: boolean; reason?: string } {
-    return this.tx(() => {
-      const row = this.#db
-        .prepare("SELECT reserved_by_plan AS held, state FROM obligations WHERE obligation_id = ?")
-        .get(obligationId) as { held: string | null; state: State } | undefined;
-      if (!row) throw new Error(`unknown obligation ${obligationId}`);
-      if (row.held === null) return { released: false, reason: "not reserved" };
-      if (row.held !== planHash) return { released: false, reason: "held by another plan" };
-      if (!canReplan(row.state)) return { released: false, reason: `already dispatched (${row.state})` };
-      const dispatched = this.#db
-        .prepare("SELECT COUNT(*) AS n FROM attempts WHERE plan_hash = ? AND first_send_at IS NOT NULL")
-        .get(planHash) as { n: number };
-      if (Number(dispatched.n) > 0) return { released: false, reason: "plan has a dispatched attempt" };
-      this.#db
-        .prepare("UPDATE obligations SET reserved_by_plan = NULL, row_version = row_version + 1 WHERE obligation_id = ?")
-        .run(obligationId);
-      return { released: true };
-    });
+    return this.tx(() => this.#releaseInTx(obligationId, planHash));
+  }
+
+  /** The body of releaseObligation, for callers that are already inside a transaction. */
+  #releaseInTx(obligationId: string, planHash: string): { released: boolean; reason?: string } {
+    const row = this.#db
+      .prepare("SELECT reserved_by_plan AS held, state FROM obligations WHERE obligation_id = ?")
+      .get(obligationId) as { held: string | null; state: State } | undefined;
+    if (!row) throw new Error(`unknown obligation ${obligationId}`);
+    if (row.held === null) return { released: false, reason: "not reserved" };
+    if (row.held !== planHash) return { released: false, reason: "held by another plan" };
+    if (!canReplan(row.state)) return { released: false, reason: `already dispatched (${row.state})` };
+    const dispatched = this.#db
+      .prepare("SELECT COUNT(*) AS n FROM attempts WHERE plan_hash = ? AND first_send_at IS NOT NULL")
+      .get(planHash) as { n: number };
+    if (Number(dispatched.n) > 0) return { released: false, reason: "plan has a dispatched attempt" };
+    this.#db
+      .prepare("UPDATE obligations SET reserved_by_plan = NULL, row_version = row_version + 1 WHERE obligation_id = ?")
+      .run(obligationId);
+    return { released: true };
   }
 
   // ---- plans and approvals ----------------------------------------------
@@ -1148,7 +1151,7 @@ export class Store {
     // of the decision, not of the bytes, which are the same bytes for ever.
     return this.#db
       .prepare(
-        "SELECT decision, approver, restatement, decided_at AS decidedAt FROM approvals WHERE plan_hash = ? ORDER BY id DESC LIMIT 1",
+        "SELECT decision, approver, restatement, decided_at AS decidedAt FROM approvals WHERE plan_hash = ? ORDER BY (decision = 'REJECTED') DESC, id DESC LIMIT 1",
       )
       .get(planHash) as
       | { decision: string; approver: string; restatement: string; decidedAt: number }
@@ -1230,6 +1233,46 @@ export class Store {
            FROM attempts WHERE id = ?`,
       )
       .get(attemptId) as AttemptRow | undefined;
+  }
+
+  /**
+   * Claim the send and enter PAYMENT_EXECUTING in ONE transaction, only while this plan still
+   * holds the debt, is still in preflight, and has a fresh approval that was never rejected.
+   * A rejected or expired approval closes the settlement in the same transaction, so nothing is
+   * left in PAYMENT_PREFLIGHT waiting for a send that will not happen.
+   */
+  claimSend(
+    attemptId: number,
+    now: number,
+    approvalTtlMs: number,
+  ): "CLAIMED" | "ALREADY_SENT" | "NOT_HELD" | "REVIEW_REJECTED" | "PLAN_EXPIRED" {
+    return this.tx(() => {
+      const attempt = this.getAttempt(attemptId)!;
+      if (attempt.firstSendAt !== null) return "ALREADY_SENT";
+      const row = this.getObligation(attempt.obligationId)!;
+      // Somebody else owns the row now, so its state is theirs to move.
+      if (row.reservedByPlan !== attempt.planHash || row.state !== "PAYMENT_PREFLIGHT") return "NOT_HELD";
+
+      const approval = this.getApproval(attempt.planHash);
+      const refusal =
+        approval?.decision === "REJECTED"
+          ? "REVIEW_REJECTED"
+          : !approval || now - approval.decidedAt > approvalTtlMs
+            ? "PLAN_EXPIRED"
+            : null;
+      // The dispatch job watches for a send. Close it on a refusal; a later claim re-opens it.
+      this.#db
+        .prepare("UPDATE jobs SET status = ?, lease_expires_at = 0 WHERE dedupe_key = ?")
+        .run(refusal ? "done" : "pending", `dispatch:${attempt.planHash}:${attempt.stepIndex}`);
+      if (refusal) {
+        this.#setStateInTx(attempt.obligationId, refusal, now);
+        this.#releaseInTx(attempt.obligationId, attempt.planHash);
+        return refusal;
+      }
+      this.markSent(attemptId, now);
+      this.#setStateInTx(attempt.obligationId, "PAYMENT_EXECUTING", now);
+      return "CLAIMED";
+    });
   }
 
   /**

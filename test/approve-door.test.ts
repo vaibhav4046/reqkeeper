@@ -272,6 +272,36 @@ describe("the approval a human is told to give is one they can actually give", (
     assert.match(ran.output, /NOT the party of record/, "the approval sentence itself must carry it too");
   });
 
+  test("a plan a human rejected cannot be approved afterwards", async () => {
+    const action = createAction(PAYMENT_ADDRESS);
+    const requestId = channelIdFor(action);
+    const reference = derivePaymentReference(requestId, SALT, PAYMENT_ADDRESS);
+    const gatewayUrl = await startGateway(action);
+    const rpcUrl = await startChain();
+    const db = join(mkdtempSync(join(tmpdir(), "reqkeeper-approve-door-rejected-")), "live.sqlite");
+
+    const planHash = await propose(db, requestId, reference, gatewayUrl, rpcUrl);
+    const before = new Store(db);
+    before.recordApproval({
+      planHash,
+      obligationId: obligationId(NAMESPACE, requestId),
+      approver: "owner@reqkeeper.local",
+      decision: "REJECTED",
+      restatement: "rejected in this test",
+    });
+    before.close();
+
+    const ran = await runApprove(
+      db,
+      { REQUEST_GATEWAY_URL: gatewayUrl, SEPOLIA_RPC: rpcUrl, REQKEEPER_RPC_ENDPOINTS: rpcUrl },
+      flagsFor(requestId, reference),
+    );
+
+    assert.equal(ran.code, 1, ran.output);
+    assert.match(ran.output, /REFUSED: this exact plan was rejected/, ran.output);
+    assert.doesNotMatch(ran.output, /recorded APPROVED/, ran.output);
+  });
+
   test("a gateway that will not answer refuses the approval rather than guessing", async () => {
     // The door cannot type an anchor, so it cannot produce a matching hash without Request. The
     // old failure mode was worse than a refusal: it recorded nothing and said "no such plan".

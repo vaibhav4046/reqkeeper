@@ -218,6 +218,17 @@ if (!store.getPlan(planHash)) {
   process.exit(1);
 }
 
+// A rejection is permanent for its plan. getApproval returns REJECTED if any row ever was.
+if (!reject && store.getApproval(planHash)?.decision === "REJECTED") {
+  console.error(
+    `\nREFUSED: this exact plan was rejected, and a rejection is permanent.\n` +
+      `  plan hash   : ${planHash}\n` +
+      "Nothing recorded. A corrected invoice makes a new plan, which can be proposed and approved.\n",
+  );
+  store.close();
+  process.exit(1);
+}
+
 const reserved = obligation.reservedByPlan;
 if (reserved && reserved !== planHash) {
   console.error(

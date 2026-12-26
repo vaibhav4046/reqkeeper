@@ -515,6 +515,27 @@ function receiptDisagreesWithPayment(
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** A refusal at the send boundary: the dry run passed, and nothing may leave. */
+function notSent(
+  store: Store,
+  obligationId: string,
+  planHash: string,
+  refusal: "OBLIGATION_RESERVED" | "REVIEW_REJECTED" | "PLAN_EXPIRED",
+): SettleOutcome {
+  store.audit(obligationId, "system", "REFUSED", { code: refusal, planHash, at: "send" });
+  return out({
+    state: (store.getObligation(obligationId)?.state as State | undefined) ?? "OBLIGATION_RESERVED",
+    refusal,
+    detail: {
+      OBLIGATION_RESERVED: "this plan no longer holds the debt; nothing sent",
+      REVIEW_REJECTED: "a reviewer rejected this plan before it was sent; nothing sent",
+      PLAN_EXPIRED: "the approval expired before the send; nothing sent",
+    }[refusal],
+    providerWriteIssued: false,
+    planHash,
+  });
+}
+
 /**
  * Settle one obligation, or refuse, exactly once.
  *
@@ -560,6 +581,7 @@ async function settleOrRefuse(
   progress: { writeIssued: boolean },
 ): Promise<SettleOutcome> {
   const { store, provider, policy } = deps;
+  const started = performance.now();
   const factsHash = sourceFactsHash(input.facts);
 
   // --- 0. one payment reference is one debt -------------------------------
@@ -662,6 +684,17 @@ async function settleOrRefuse(
         providerWriteIssued: false,
       });
     }
+  }
+
+  // One obligation, one reference: a row that already has another one is not re-pointed.
+  if (store.obligationForReference(input.paymentReference)?.obligationId !== input.obligationId) {
+    store.audit(input.obligationId, "system", "REFUSED", { code: "REFERENCE_MISMATCH" });
+    return out({
+      state: "IMPORTED",
+      refusal: "REFERENCE_MISMATCH",
+      detail: "this obligation is stored under a different payment reference; nothing sent",
+      providerWriteIssued: false,
+    });
   }
 
   // --- 1. policy, before anything else can cost money ---------------------
@@ -955,6 +988,11 @@ async function settleOrRefuse(
       preflightNonce = undefined;
     }
   }
+  // A slow call can lose its reservation while it waits above. It must not move a debt it no
+  // longer holds. store.claimSend checks again at the send, in one transaction.
+  if (store.getObligation(input.obligationId)?.reservedByPlan !== planHash) {
+    return notSent(store, input.obligationId, planHash, "OBLIGATION_RESERVED");
+  }
   store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce);
   // --- 6b. the dry run, as a disposition rather than a pair of booleans ----
   //
@@ -1075,7 +1113,13 @@ async function settleOrRefuse(
   // Set before the compare-and-set, not after: from here on this call may have moved money,
   // whatever happens next.
   progress.writeIssued = true;
-  if (!store.markSent(attemptId, input.now)) {
+  const atSend = input.now + Math.ceil(performance.now() - started);
+  const claim = store.claimSend(attemptId, atSend, policy.planTtlSeconds * 1000);
+  if (claim !== "CLAIMED") {
+    if (claim !== "ALREADY_SENT") {
+      progress.writeIssued = false;
+      return notSent(store, input.obligationId, planHash, claim === "NOT_HELD" ? "OBLIGATION_RESERVED" : claim);
+    }
     const priorAttempt = store.getAttempt(attemptId);
     store.enqueue({
       kind: "OBSERVE_EXECUTION",
@@ -1102,7 +1146,6 @@ async function settleOrRefuse(
     });
   }
 
-  store.setState(input.obligationId, "PAYMENT_EXECUTING", input.now);
   let executed;
   try {
     executed = await provider.execute(body, key);

@@ -115,6 +115,8 @@ const TRANSITIONS: Readonly<Record<State, readonly State[]>> = {
     "PREFLIGHT_UNAVAILABLE",
     "PLAN_EXPIRED",
     "PLAN_CHANGED",
+    // A person rejected while the dry run was in flight. store.claimSend closes it unsent.
+    "REVIEW_REJECTED",
     "EVIDENCE_CONFLICT",
   ],
 
