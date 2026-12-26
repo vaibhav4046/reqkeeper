@@ -410,6 +410,9 @@ nonce to read, the obligation stays in `PAYMENT_PREFLIGHT`, and the resolver rep
 npm run resolve -- --release-preflight <obligationId> --operator alice@finance
 ```
 
+For the first 120 s after a dry run starts, this door and the worker both refuse to release it. The
+dry run may still be running (its limit is 60 s), and no flag overrides this.
+
 It names one obligation, it demands a human's name for the audit trail, and it reads the chain
 before it agrees to anything. Five refusals are built into it, and every one is a case where
 "release it" would mean paying twice:

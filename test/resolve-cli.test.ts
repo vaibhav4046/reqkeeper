@@ -122,6 +122,27 @@ describe("the operator escape works when typed the way the docs print it", () =>
     }
   });
 
+  test("it refuses while the dry run may still be running, whatever the operator accepts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "reqkeeper-cli-young-"));
+    const file = join(dir, "live.sqlite");
+    try {
+      wedged(file);
+      const store = new Store(file);
+      store.rawExecForTests(`UPDATE jobs SET created_at = ${Date.now()} WHERE kind = 'OBSERVE_PREFLIGHT'`);
+      store.close();
+
+      const out = runResolve(file, ["--release-preflight", OID, "--operator", "alice@finance", "--accept-mempool-risk"]);
+
+      assert.notEqual(out.status, 0, out.stdout);
+      assert.match(out.stdout, /may still be running/);
+      const after = new Store(file);
+      assert.equal(after.getObligation(OID)?.state, "PAYMENT_PREFLIGHT");
+      after.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("it demands a human's name, because the release goes in the audit trail", async () => {
     const dir = await mkdtemp(join(tmpdir(), "reqkeeper-cli2-"));
     const file = join(dir, "live.sqlite");

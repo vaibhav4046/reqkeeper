@@ -15,6 +15,7 @@
  *   node --experimental-strip-types scripts/resolve.ts [--passes=5] [--db=.data/live.sqlite]
  */
 
+import { PREFLIGHT_RELEASE_AGE_MS, dryRunMayBeRunning } from "../src/provider.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { DEFAULT_RPC, findPaymentByReference, readReceipt, rpcCall, type PaymentExpectation } from "../src/chain.ts";
 import { obligationId } from "../src/identity.ts";
@@ -380,6 +381,12 @@ if (releaseTarget) {
   if (!row) {
     console.error(`  no obligation ${releaseTarget}`);
     process.exit(2);
+  }
+  // No flag overrides this one. A release under a live dry run can pay the debt twice.
+  if (dryRunMayBeRunning(store.preflightStartedAt(releaseTarget), Date.now())) {
+    console.error(`  REFUSED for ${releaseTarget.slice(0, 14)}…: its dry run may still be running.`);
+    console.error(`  Run this again when the preflight is ${PREFLIGHT_RELEASE_AGE_MS / 1000} s old.`);
+    process.exit(1);
   }
   if (!row.paymentReference) {
     console.error("  this obligation has no payment reference, so the chain cannot be asked about it");

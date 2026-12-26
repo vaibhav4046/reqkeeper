@@ -11,7 +11,7 @@ import { idempotencyKey, obligationId, planHash as hashPlan, policyHash as hashP
 import { checkPolicy, type Policy, type SourceFacts } from "./policy.ts";
 import { toHuman } from "./money.ts";
 import type { ExecutionProvider, SimulateOutcome } from "./provider.ts";
-import { ProviderError, belowConfirmationDepth, minConfirmations } from "./provider.ts";
+import { DRY_RUN_LIMIT_MS, ProviderError, belowConfirmationDepth, minConfirmations } from "./provider.ts";
 import type { Store } from "./store.ts";
 
 export interface SettleInput {
@@ -515,6 +515,22 @@ function receiptDisagreesWithPayment(
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** provider.simulate with a hard limit. Past it every request is aborted and the answer is a throw. */
+async function boundedDryRun(provider: ExecutionProvider, body: unknown): Promise<SimulateOutcome> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), DRY_RUN_LIMIT_MS);
+  const expired = new Promise<never>((_, reject) => {
+    limit.signal.addEventListener("abort", () =>
+      reject(new ProviderError("timeout", `the dry run passed its ${DRY_RUN_LIMIT_MS} ms limit`, true)),
+    );
+  });
+  try {
+    return await Promise.race([provider.simulate(body, limit.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A refusal at the send boundary: the dry run passed, and nothing may leave. */
 function notSent(
   store: Store,
@@ -992,7 +1008,10 @@ async function settleOrRefuse(
   }
   // False when another call got here first, or this plan was rejected or lost the debt while the
   // reads above were waiting. Nothing has been asked of the provider yet.
-  const preflight = store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce);
+  // Stamped with the moment the dry run starts, not the moment the call did: the age that
+  // protects a release counts from here.
+  const dryRunStart = input.now + Math.ceil(performance.now() - started);
+  const preflight = store.beginPreflight(input.obligationId, planHash, dryRunStart, preflightBlock, preflightNonce);
   if (preflight === undefined) {
     const why =
       store.getApproval(planHash)?.decision === "REJECTED"
@@ -1015,7 +1034,7 @@ async function settleOrRefuse(
   // body with no verdict in it. Only the first kind may release the obligation.
   let outcome: SimulateOutcome;
   try {
-    outcome = await provider.simulate({ ...body, simulate: true });
+    outcome = await boundedDryRun(provider, { ...body, simulate: true });
   } catch (e) {
     // A throw is an UNKNOWN like any other: the call may or may not have broadcast, and nothing
     // reachable from here can tell. It is emphatically NOT "the provider refused the plan".

@@ -17,7 +17,7 @@
 
 import { isTerminal, type State } from "./machine.ts";
 import type { ExecutionProvider } from "./provider.ts";
-import { belowConfirmationDepth, minConfirmations } from "./provider.ts";
+import { dryRunMayBeRunning, belowConfirmationDepth, minConfirmations } from "./provider.ts";
 import { excludeByNonce, payerAddress, payerIsDedicated, type PayerReading } from "./exclusion.ts";
 import { verdictFor } from "./chain.ts";
 import type { PaymentExpectation, PaymentSighting } from "./chain.ts";
@@ -387,6 +387,11 @@ async function resolveJob(deps: WorkerDeps, job: Job, now: number): Promise<Reso
 
     // Nothing carrying this reference paid this invoice, across the full window. The simulation
     // did not execute, so the debt simply stands unattempted and may be proposed again.
+    // A dry run can still be running. Releasing under it lets a second call pay while the first
+    // dry run may yet execute. The job's due time is no guard: an operator drain looks ahead of it.
+    if (dryRunMayBeRunning(store.preflightStartedAt(job.obligationId), now)) {
+      return { done: false, reason: "DRY_RUN_MAY_BE_RUNNING", advanced };
+    }
     move("PREFLIGHT_UNAVAILABLE");
     const heldBy = store.getObligation(job.obligationId)?.reservedByPlan;
     const release = heldBy ? store.releaseObligation(job.obligationId, heldBy) : { released: false };

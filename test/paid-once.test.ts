@@ -6,14 +6,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { encodeCall } from "../src/abi.ts";
+import { KeeperHubMcpProvider } from "../src/keeperhub-mcp.ts";
+import { KeeperHubProvider } from "../src/keeperhub.ts";
 import { obligationId } from "../src/identity.ts";
 import { toBaseUnits } from "../src/money.ts";
 import { NAMESPACE, ERC20_FEE_PROXY, PAY_SIGNATURE, buildSourceFacts } from "../src/plan.ts";
 import type { Policy } from "../src/policy.ts";
-import { FixtureProvider } from "../src/provider.ts";
+import { DRY_RUN_LIMIT_MS, FixtureProvider, PREFLIGHT_RELEASE_AGE_MS } from "../src/provider.ts";
 import { settleObligation, type SettleDeps } from "../src/settle.ts";
 import { Store } from "../src/store.ts";
 import { watchPass, type WatchDeps, type WatchInvoice } from "../src/watch.ts";
+import { drainUntilQuiet } from "../src/worker.ts";
 
 const FAU = "0x370DE27fdb7D1Ff1e1BaA7D11c5820a324Cf623C";
 const PAYEE = "0xc43d766CB7c48B9B198db87441b97c09e81717A1";
@@ -446,5 +449,97 @@ test("a watcher does not send an approval that expired while the pass was runnin
     await watchPass(watchDeps(store, { provider, findPayment }), [watched], t0 + ttlMs - 500);
     assert.equal(provider.totalSends(), sends, `scan of ${scanMs} ms`);
     store.close();
+  }
+});
+
+/** A worker that would release at once if only age allowed it: nothing paid, and the nonce moved. */
+function drain(store: Store, now: number) {
+  const head = 11_700_000;
+  return drainUntilQuiet(
+    {
+      store,
+      provider: { receipt: async () => null as never },
+      sourceSaysPaid: async () => false,
+      sightPayment: async () => ({ ...unpaid, scannedTo: head }),
+      payer: PAYEE,
+      payerIsDedicated: true,
+      readPayerNonce: async () => ({ payer: PAYEE, nonce: 8, pending: 8, head }),
+    },
+    // Looking far ahead, as resolve.ts and the MCP resolve tool do. It must not age the preflight.
+    { now, maxPasses: 3, stepMs: 0, lookaheadMs: 10 * PREFLIGHT_RELEASE_AGE_MS },
+  );
+}
+
+test("nothing releases a preflight while its dry run can still be running", async () => {
+  const store = new Store();
+  const provider = new FixtureProvider();
+  const a = invoice(ONE);
+  const hashA = await propose(store, provider, a);
+  decide(store, hashA, a, "APPROVED");
+  const dryRun = gate();
+  provider.simulate = async () => {
+    await dryRun.wait;
+    return { kind: "UNKNOWN", code: "timeout", detail: "lost" };
+  };
+  const slowHead = async () => (await new Promise((resolve) => setTimeout(resolve, 200)), 11_699_000);
+  const call = settleObligation(deps(store, provider, { currentBlock: slowHead, payerNonce: async () => 7 }), a);
+  while (store.getObligation(a.obligationId)?.state !== "PAYMENT_PREFLIGHT") await tick();
+
+  // Old enough if the age were counted from the start of the call, not from the dry run.
+  await drain(store, a.now + PREFLIGHT_RELEASE_AGE_MS + 100);
+  assert.equal(store.getObligation(a.obligationId)?.state, "PAYMENT_PREFLIGHT", "released under a live dry run");
+  assert.equal(store.getObligation(a.obligationId)?.reservedByPlan, hashA);
+
+  // The control: the same worker does release once the dry run can no longer be running.
+  await drain(store, a.now + PREFLIGHT_RELEASE_AGE_MS + 60_000);
+  assert.equal(store.getObligation(a.obligationId)?.state, "PREFLIGHT_UNAVAILABLE");
+  dryRun.open();
+  await call;
+  assert.equal(provider.totalSends(), 0);
+  store.close();
+});
+
+test("a dry run past its limit is aborted and counts as unanswered", async (t) => {
+  const store = new Store();
+  const provider = new FixtureProvider();
+  const a = invoice(ONE);
+  const hashA = await propose(store, provider, a);
+  decide(store, hashA, a, "APPROVED");
+  let seen: AbortSignal | undefined;
+  provider.simulate = (_body, signal?: AbortSignal) => {
+    seen = signal;
+    return new Promise<never>(() => {}); // a provider that ignores the limit and never answers
+  };
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const call = settleObligation(deps(store, provider), a);
+  await tick();
+  t.mock.timers.tick(DRY_RUN_LIMIT_MS);
+  const out = await call;
+
+  assert.equal(out.refusal, "EXECUTION_OUTCOME_UNKNOWN", out.detail);
+  assert.equal(seen?.aborted, true, "the provider was not told to stop");
+  assert.equal(store.getObligation(a.obligationId)?.state, "PAYMENT_PREFLIGHT");
+  assert.equal(provider.totalSends(), 0);
+  store.close();
+});
+
+test("both KeeperHub transports drop a dry run when its signal aborts", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((_url: string, init: { signal: AbortSignal }) =>
+    new Promise((_, reject) => {
+      if (init.signal.aborted) reject(init.signal.reason);
+      init.signal.addEventListener("abort", () => reject(init.signal.reason));
+    })) as typeof fetch;
+  try {
+    const config = { apiKey: "kh_test", chainId: 11155111, rpcUrl: "http://127.0.0.1:1" };
+    const body = { chainId: 11155111, ...invoice(ONE).steps[0] };
+    for (const provider of [new KeeperHubProvider(config), new KeeperHubMcpProvider(config)]) {
+      const started = Date.now();
+      await assert.rejects(provider.simulate(body, AbortSignal.timeout(50)), provider.constructor.name);
+      assert.ok(Date.now() - started < 5_000, `${provider.constructor.name} kept waiting past the signal`);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });

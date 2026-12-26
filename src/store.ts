@@ -870,6 +870,20 @@ export class Store {
       .run(`preflight:${planHash}%`);
   }
 
+  /** When the latest dry run for this debt began. beginPreflight writes the job in the same commit. */
+  preflightStartedAt(obligationId: string): number {
+    const row = this.#db
+      .prepare(
+        `SELECT COALESCE(
+           (SELECT MAX(created_at) FROM jobs WHERE obligation_id = o.obligation_id AND kind = 'OBSERVE_PREFLIGHT'),
+           o.updated_at) AS startedAt
+           FROM obligations o WHERE o.obligation_id = ?`,
+      )
+      .get(obligationId) as { startedAt: number } | undefined;
+    if (!row) throw new Error(`unknown obligation ${obligationId}`);
+    return row.startedAt;
+  }
+
   /**
    * The dry run said the payment would revert: close the preflight and hand the debt back.
    * Only while it is still this call's preflight.

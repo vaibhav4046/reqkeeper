@@ -107,9 +107,9 @@ class CountingProvider implements ExecutionProvider {
   constructor(inner: ExecutionProvider) {
     this.#inner = inner;
   }
-  async simulate(body: unknown): Promise<SimulateOutcome> {
+  async simulate(body: unknown, signal?: AbortSignal): Promise<SimulateOutcome> {
     this.simulations++;
-    return await this.#inner.simulate(body);
+    return await this.#inner.simulate(body, signal);
   }
   async execute(body: unknown, key: string): Promise<ExecuteResult> {
     // Counted before the await: a call that throws mid-flight may still have sent.

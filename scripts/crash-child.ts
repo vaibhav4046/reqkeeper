@@ -109,7 +109,7 @@ try {
   const chain = new KeeperHubProvider({ apiKey: "kh_fixture", chainId: 11155111, rpcUrl, baseUrl });
 
   const provider: ExecutionProvider = {
-    simulate: (body) => chain.simulate(body),
+    simulate: (body, signal) => chain.simulate(body, signal),
     async execute(body, key) {
       // `markSent` stamped `first_send_at` and the state is PAYMENT_EXECUTING, but the POST
       // has not left yet. This is the "did we send?" case, and the honest answer is no.

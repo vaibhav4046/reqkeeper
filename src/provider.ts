@@ -231,10 +231,25 @@ export class ProviderError extends Error {
   }
 }
 
+/** The longest one dry run may take. settle aborts it here, and nothing is sent for it afterwards. */
+export const DRY_RUN_LIMIT_MS = 60_000;
+
+/**
+ * The youngest preflight anything may release: the dry run limit plus a margin for clock steps
+ * and for a provider that finishes a request its caller has abandoned.
+ */
+export const PREFLIGHT_RELEASE_AGE_MS = DRY_RUN_LIMIT_MS + 60_000;
+
+/** True while a dry run that began at `startedAt` may still be running. */
+export function dryRunMayBeRunning(startedAt: number, now: number): boolean {
+  return now - startedAt < PREFLIGHT_RELEASE_AGE_MS;
+}
+
 export interface ExecutionProvider {
   /** Which KeeperHub surface this provider talks to. Recorded on every attempt it dispatches. */
   readonly transport?: "rest" | "mcp" | "fixture";
-  simulate(body: unknown): Promise<SimulateOutcome>;
+  /** `signal` aborts at DRY_RUN_LIMIT_MS. A provider must send nothing for this dry run after it. */
+  simulate(body: unknown, signal?: AbortSignal): Promise<SimulateOutcome>;
   /** `idempotencyKey` must come from the persisted attempt, never minted at call time. */
   execute(body: unknown, idempotencyKey: string): Promise<ExecuteResult>;
   observe(executionId: string): Promise<ExecuteResult>;

@@ -165,7 +165,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
 
   // --- transport -----------------------------------------------------------
 
-  async #post(body: unknown): Promise<{ res: Response; text: string }> {
+  async #post(body: unknown, signal?: AbortSignal): Promise<{ res: Response; text: string }> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.#cfg.apiKey}`,
       "content-type": "application/json",
@@ -180,7 +180,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeout),
+        signal: AbortSignal.any([AbortSignal.timeout(this.#timeout), ...(signal ? [signal] : [])]),
       });
     } catch (e) {
       // The call may or may not have executed. Retryable at the transport level; the state
@@ -196,7 +196,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
   }
 
   /** initialize, then notifications/initialized. Must be sequential, not concurrent. */
-  async #handshake(): Promise<void> {
+  async #handshake(signal?: AbortSignal): Promise<void> {
     if (this.#session) return;
 
     const initializeId = this.#nextId++;
@@ -209,7 +209,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
         capabilities: {},
         clientInfo: CLIENT_INFO,
       },
-    });
+    }, signal);
 
     // The status first. Every failed handshake used to be reported as "the API key was not
     // accepted", because the only test was whether a session header arrived -- so a transient
@@ -239,7 +239,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
       throw new ProviderError("mcp_error", `initialize: ${reply.error.code}: ${reply.error.message}`, false);
     }
 
-    const initialized = await this.#post({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const initialized = await this.#post({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
     if (initialized.res.status === 429) throw rateLimitVerdict(initialized.res.headers);
     if (!initialized.res.ok && initialized.res.status !== 202) {
       this.#session = null;
@@ -252,8 +252,8 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
   }
 
   /** Parse the tool result, which arrives as JSON inside a text content block. */
-  async #callTool(name: string, args: Record<string, unknown>): Promise<ExecutePayload> {
-    await this.#handshake();
+  async #callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ExecutePayload> {
+    await this.#handshake(signal);
 
     const requestId = this.#nextId++;
     const { res, text } = await this.#post({
@@ -261,7 +261,7 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
       id: requestId,
       method: "tools/call",
       params: { name, arguments: args },
-    });
+    }, signal);
 
     // The same verdict the REST transport throws, from the same function, so the platform's own
     // backoff cannot be honoured on one surface and guessed at on the other.
@@ -386,12 +386,13 @@ export class KeeperHubMcpProvider implements ExecutionProvider {
 
   // --- ExecutionProvider ---------------------------------------------------
 
-  async simulate(body: unknown): Promise<SimulateOutcome> {
-    const payload = await this.#callTool("execute_contract_call", {
+  async simulate(body: unknown, signal?: AbortSignal): Promise<SimulateOutcome> {
+    const args = {
       ...this.#args(body as CallStep),
       // A real boolean. `"true"` here would sign and broadcast.
       simulate: true,
-    });
+    };
+    const payload = await this.#callTool("execute_contract_call", args, signal);
     // The same classifier REST uses. This transport spent a whole round missing a guard REST
     // already had, because each one decided for itself what a reply meant; there is now one
     // answer to that question and both surfaces get it from the same place.

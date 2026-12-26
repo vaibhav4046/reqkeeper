@@ -201,7 +201,7 @@ export class KeeperHubProvider implements ExecutionProvider {
     };
   }
 
-  async #post(path: string, body: unknown, idempotencyKey?: string): Promise<KeeperHubResponse> {
+  async #post(path: string, body: unknown, idempotencyKey?: string, signal?: AbortSignal): Promise<KeeperHubResponse> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.#cfg.apiKey}`,
       "content-type": "application/json",
@@ -215,7 +215,7 @@ export class KeeperHubProvider implements ExecutionProvider {
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeout),
+        signal: AbortSignal.any([AbortSignal.timeout(this.#timeout), ...(signal ? [signal] : [])]),
       });
     } catch (e) {
       // The send may or may not have happened. Retryable at the transport level, but the
@@ -270,8 +270,8 @@ export class KeeperHubProvider implements ExecutionProvider {
 
   // --- ExecutionProvider ---------------------------------------------------
 
-  async simulate(body: unknown): Promise<SimulateOutcome> {
-    const res = await this.#post("execute/contract-call", { ...this.#body(body as CallStep), simulate: true });
+  async simulate(body: unknown, signal?: AbortSignal): Promise<SimulateOutcome> {
+    const res = await this.#post("execute/contract-call", { ...this.#body(body as CallStep), simulate: true }, undefined, signal);
     return classifySimulateReply(res);
   }
 
