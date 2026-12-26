@@ -402,6 +402,18 @@ const OPEN_BACKOFF_MS = 25;
   throw lastError;
 }
 
+export interface NewAttempt {
+  obligationId: string;
+  planHash: string;
+  stepIndex: number;
+  idempotencyKey: string;
+  endpoint: string;
+  bodyJson: string;
+  now?: number;
+}
+type OpenedAttempt = { attemptId: number; reused: boolean; idempotencyKey: string };
+export type SendClaim = "CLAIMED" | "ALREADY_SENT" | "NOT_HELD" | "REVIEW_REJECTED" | "PLAN_EXPIRED";
+
 export class Store {
   #db: DatabaseSync;
 
@@ -792,8 +804,16 @@ export class Store {
     now = Date.now(),
     preflightBlock?: number,
     preflightNonce?: number,
-  ): void {
-    this.tx(() => {
+  ): boolean {
+    return this.tx(() => {
+      // Compare-and-set, so only ONE call per approval runs a dry run. A second call for the same
+      // plan used to pass through here (writing the same state is a no-op) and could send while
+      // the first dry run was still unanswered.
+      const held = this.#db
+        .prepare("SELECT reserved_by_plan AS held, state FROM obligations WHERE obligation_id = ?")
+        .get(obligationId) as { held: string | null; state: State } | undefined;
+      if (held?.state !== "APPROVED" || (held.held !== null && held.held !== planHash)) return false;
+      if (this.getApproval(planHash)?.decision === "REJECTED") return false;
       // The chain head as the risky call was about to be made. `eth_getLogs` cannot see the
       // mempool, so a scan that covers every block and finds nothing is NOT evidence that
       // nothing was broadcast -- a transaction sent a moment ago is simply not in a block yet.
@@ -829,6 +849,7 @@ export class Store {
            VALUES (?,?,?,?,?,?)`,
         )
         .run("OBSERVE_PREFLIGHT", `preflight:${planHash}:${now}`, obligationId, null, now + PREFLIGHT_OBSERVE_DELAY_MS, now);
+      return true;
     });
   }
 
@@ -1125,6 +1146,9 @@ export class Store {
       { planHash: a.planHash, reason: a.reason ?? null },
       at,
     );
+    // A rejected plan must not hold the debt against a corrected one. releaseObligation refuses
+    // once anything is in flight, and the call that is in flight closes it at the send.
+    if (a.decision === "REJECTED") this.releaseObligation(a.obligationId, a.planHash);
   }
 
   /**
@@ -1134,12 +1158,12 @@ export class Store {
    * Where a workspace wants two pairs of eyes, the count is what a quorum is checked against
    * — and it counts DISTINCT approvers, so one person approving twice is still one person.
    */
-  approversFor(planHash: string): string[] {
+  approversFor(planHash: string, since = Number.MIN_SAFE_INTEGER): string[] {
     const rows = this.#db
       .prepare(
-        "SELECT DISTINCT lower(approver) AS approver FROM approvals WHERE plan_hash = ? AND decision = 'APPROVED' ORDER BY approver",
+        "SELECT DISTINCT lower(approver) AS approver FROM approvals WHERE plan_hash = ? AND decision = 'APPROVED' AND decided_at >= ? ORDER BY approver",
       )
-      .all(planHash) as Array<{ approver: string }>;
+      .all(planHash, since) as Array<{ approver: string }>;
     return rows.map((r) => r.approver);
   }
 
@@ -1168,60 +1192,65 @@ export class Store {
    * (plan, step) already present is deliberate: a retry must reuse the row, and therefore the
    * same idempotency key.
    */
-  openAttempt(a: {
-    obligationId: string;
-    planHash: string;
-    stepIndex: number;
-    idempotencyKey: string;
-    endpoint: string;
-    bodyJson: string;
-    now?: number;
-  }): { attemptId: number; reused: boolean; idempotencyKey: string } {
-    const now = a.now ?? Date.now();
+  openAttempt(a: NewAttempt): OpenedAttempt {
+    return this.tx(() => this.#openAttemptInTx(a));
+  }
+
+  /**
+   * openAttempt and the send claim in ONE transaction. A crash leaves neither, so the preflight
+   * observation is still queued and the debt cannot be stranded between the two.
+   */
+  openAndClaim(a: NewAttempt, approvalTtlMs: number, quorum: number): OpenedAttempt & { claim: SendClaim } {
     return this.tx(() => {
-      const existing = this.#db
-        .prepare("SELECT id FROM attempts WHERE plan_hash = ? AND step_index = ?")
-        .get(a.planHash, a.stepIndex) as { id: number } | undefined;
-      if (existing) {
-        // The key the row was OPENED with, not the one this call minted. They are equal today
-        // because the derivation is a function of (plan_hash, step_index) — but `provider.ts`
-        // states the contract as "must come from the persisted attempt, never minted at call
-        // time", and the day the key's version string changes, a reused row would be sent under a
-        // new key while recording the old one. Two keys, one attempt, and the provider's
-        // idempotency cache indexed under neither.
-        const stored = this.#db
-          .prepare("SELECT idempotency_key AS k FROM attempts WHERE id = ?")
-          .get(existing.id) as { k: string } | undefined;
-        return { attemptId: existing.id, reused: true, idempotencyKey: stored?.k ?? a.idempotencyKey };
-      }
-
-      this.#db
-        .prepare(
-          `INSERT INTO attempts
-             (obligation_id, plan_hash, step_index, idempotency_key, endpoint, body_json, created_at)
-           VALUES (?,?,?,?,?,?,?)`,
-        )
-        .run(a.obligationId, a.planHash, a.stepIndex, a.idempotencyKey, a.endpoint, a.bodyJson, now);
-      const attemptId = Number(
-        (this.#db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id,
-      );
-
-      // Transactional outbox: the job cannot be lost relative to the attempt.
-      this.#db
-        .prepare(
-          `INSERT INTO jobs (kind, dedupe_key, obligation_id, attempt_id, due_at, created_at)
-           VALUES (?,?,?,?,?,?)`,
-        )
-        .run("DISPATCH_STEP", `dispatch:${a.planHash}:${a.stepIndex}`, a.obligationId, attemptId, now, now);
-
-      // The attempt supersedes the preflight observation: from here the dispatch job is the
-      // thing that comes looking. Same transaction, so the hand-off cannot be interrupted.
-      this.#db
-        .prepare("UPDATE jobs SET status = 'done', lease_expires_at = 0 WHERE dedupe_key LIKE ? AND status = 'pending'")
-        .run(`preflight:${a.planHash}%`);
-
-      return { attemptId, reused: false, idempotencyKey: a.idempotencyKey };
+      const opened = this.#openAttemptInTx(a);
+      return { ...opened, claim: this.#claimSendInTx(opened.attemptId, a.now ?? Date.now(), approvalTtlMs, quorum) };
     });
+  }
+
+  #openAttemptInTx(a: NewAttempt): OpenedAttempt {
+    const now = a.now ?? Date.now();
+    const existing = this.#db
+      .prepare("SELECT id FROM attempts WHERE plan_hash = ? AND step_index = ?")
+      .get(a.planHash, a.stepIndex) as { id: number } | undefined;
+    if (existing) {
+      // The key the row was OPENED with, not the one this call minted. They are equal today
+      // because the derivation is a function of (plan_hash, step_index) — but `provider.ts`
+      // states the contract as "must come from the persisted attempt, never minted at call
+      // time", and the day the key's version string changes, a reused row would be sent under a
+      // new key while recording the old one. Two keys, one attempt, and the provider's
+      // idempotency cache indexed under neither.
+      const stored = this.#db
+        .prepare("SELECT idempotency_key AS k FROM attempts WHERE id = ?")
+        .get(existing.id) as { k: string } | undefined;
+      return { attemptId: existing.id, reused: true, idempotencyKey: stored?.k ?? a.idempotencyKey };
+    }
+
+    this.#db
+      .prepare(
+        `INSERT INTO attempts
+           (obligation_id, plan_hash, step_index, idempotency_key, endpoint, body_json, created_at)
+         VALUES (?,?,?,?,?,?,?)`,
+      )
+      .run(a.obligationId, a.planHash, a.stepIndex, a.idempotencyKey, a.endpoint, a.bodyJson, now);
+    const attemptId = Number(
+      (this.#db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id,
+    );
+
+    // Transactional outbox: the job cannot be lost relative to the attempt.
+    this.#db
+      .prepare(
+        `INSERT INTO jobs (kind, dedupe_key, obligation_id, attempt_id, due_at, created_at)
+         VALUES (?,?,?,?,?,?)`,
+      )
+      .run("DISPATCH_STEP", `dispatch:${a.planHash}:${a.stepIndex}`, a.obligationId, attemptId, now, now);
+
+    // The attempt supersedes the preflight observation: from here the dispatch job is the
+    // thing that comes looking. Same transaction, so the hand-off cannot be interrupted.
+    this.#db
+      .prepare("UPDATE jobs SET status = 'done', lease_expires_at = 0 WHERE dedupe_key LIKE ? AND status = 'pending'")
+      .run(`preflight:${a.planHash}%`);
+
+    return { attemptId, reused: false, idempotencyKey: a.idempotencyKey };
   }
 
   getAttempt(attemptId: number): AttemptRow | undefined {
@@ -1241,38 +1270,34 @@ export class Store {
    * A rejected or expired approval closes the settlement in the same transaction, so nothing is
    * left in PAYMENT_PREFLIGHT waiting for a send that will not happen.
    */
-  claimSend(
-    attemptId: number,
-    now: number,
-    approvalTtlMs: number,
-  ): "CLAIMED" | "ALREADY_SENT" | "NOT_HELD" | "REVIEW_REJECTED" | "PLAN_EXPIRED" {
-    return this.tx(() => {
-      const attempt = this.getAttempt(attemptId)!;
-      if (attempt.firstSendAt !== null) return "ALREADY_SENT";
-      const row = this.getObligation(attempt.obligationId)!;
-      // Somebody else owns the row now, so its state is theirs to move.
-      if (row.reservedByPlan !== attempt.planHash || row.state !== "PAYMENT_PREFLIGHT") return "NOT_HELD";
+  #claimSendInTx(attemptId: number, now: number, approvalTtlMs: number, quorum: number): SendClaim {
+    const attempt = this.getAttempt(attemptId)!;
+    if (attempt.firstSendAt !== null) return "ALREADY_SENT";
+    const row = this.getObligation(attempt.obligationId)!;
+    // Somebody else owns the row now, so its state is theirs to move.
+    if (row.reservedByPlan !== attempt.planHash || row.state !== "PAYMENT_PREFLIGHT") return "NOT_HELD";
 
-      const approval = this.getApproval(attempt.planHash);
-      const refusal =
-        approval?.decision === "REJECTED"
-          ? "REVIEW_REJECTED"
-          : !approval || now - approval.decidedAt > approvalTtlMs
-            ? "PLAN_EXPIRED"
-            : null;
-      // The dispatch job watches for a send. Close it on a refusal; a later claim re-opens it.
-      this.#db
-        .prepare("UPDATE jobs SET status = ?, lease_expires_at = 0 WHERE dedupe_key = ?")
-        .run(refusal ? "done" : "pending", `dispatch:${attempt.planHash}:${attempt.stepIndex}`);
-      if (refusal) {
-        this.#setStateInTx(attempt.obligationId, refusal, now);
-        this.#releaseInTx(attempt.obligationId, attempt.planHash);
-        return refusal;
-      }
-      this.markSent(attemptId, now);
-      this.#setStateInTx(attempt.obligationId, "PAYMENT_EXECUTING", now);
-      return "CLAIMED";
-    });
+    const approval = this.getApproval(attempt.planHash);
+    const refusal =
+      approval?.decision === "REJECTED"
+        ? "REVIEW_REJECTED"
+        : !approval ||
+            now - approval.decidedAt > approvalTtlMs ||
+            (quorum > 1 && this.approversFor(attempt.planHash, now - approvalTtlMs).length < quorum)
+          ? "PLAN_EXPIRED"
+          : null;
+    // The dispatch job watches for a send. Close it on a refusal; a later claim re-opens it.
+    this.#db
+      .prepare("UPDATE jobs SET status = ?, lease_expires_at = 0 WHERE dedupe_key = ?")
+      .run(refusal ? "done" : "pending", `dispatch:${attempt.planHash}:${attempt.stepIndex}`);
+    if (refusal) {
+      this.#setStateInTx(attempt.obligationId, refusal, now);
+      this.#releaseInTx(attempt.obligationId, attempt.planHash);
+      return refusal;
+    }
+    this.markSent(attemptId, now);
+    this.#setStateInTx(attempt.obligationId, "PAYMENT_EXECUTING", now);
+    return "CLAIMED";
   }
 
   /**

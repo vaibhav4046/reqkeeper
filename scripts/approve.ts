@@ -16,6 +16,7 @@
 
 import { createInterface } from "node:readline";
 import { existsSync, mkdirSync } from "node:fs";
+import { canReplan, type State } from "../src/machine.ts";
 import { obligationId, sourceFactsHash } from "../src/identity.ts";
 import { checkPolicy } from "../src/policy.ts";
 import { buildPolicy, buildSourceFacts, buildSteps, NAMESPACE, type InvoiceFacts } from "../src/plan.ts";
@@ -320,9 +321,16 @@ store.recordApproval({
 });
 store.audit(oid, approver, reject ? "HUMAN_REJECTED" : "HUMAN_APPROVED", { planHash });
 
+// A rejection stops this plan. It cannot take back a payment that already left, so say which.
+const stateNow = store.getObligation(oid)!.state as State;
+const mayHaveLeft = !canReplan(stateNow) || store.sentAttemptFor(oid) !== undefined;
 console.log(
   reject
-    ? `\nrecorded REJECTED for plan ${planHash.slice(0, 12)}…. This obligation can never be settled.\n`
+    ? mayHaveLeft
+      ? `\nrecorded REJECTED for plan ${planHash.slice(0, 12)}…, but this obligation is ${stateNow}:\n` +
+        "a payment may already have left. Check it with npm run resolve.\n"
+      : `\nrecorded REJECTED for plan ${planHash.slice(0, 12)}…. This plan can never be settled.\n` +
+        "A corrected invoice makes a new plan.\n"
     : `\nrecorded APPROVED for plan ${planHash.slice(0, 12)}….\n` +
         "An agent may now call settle_obligation. It still cannot pay twice.\n",
 );

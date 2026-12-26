@@ -13,6 +13,7 @@ import type { Policy } from "../src/policy.ts";
 import { FixtureProvider } from "../src/provider.ts";
 import { settleObligation, type SettleDeps } from "../src/settle.ts";
 import { Store } from "../src/store.ts";
+import { watchPass, type WatchDeps, type WatchInvoice } from "../src/watch.ts";
 
 const FAU = "0x370DE27fdb7D1Ff1e1BaA7D11c5820a324Cf623C";
 const PAYEE = "0xc43d766CB7c48B9B198db87441b97c09e81717A1";
@@ -78,14 +79,14 @@ const deps = (store: Store, provider: FixtureProvider, more: Partial<SettleDeps>
   ...more,
 });
 
-function decide(store: Store, planHash: string, input: { obligationId: string }, decision: "APPROVED" | "REJECTED") {
+function decide(store: Store, planHash: string, input: { obligationId: string }, decision: "APPROVED" | "REJECTED", now = 1_000) {
   store.recordApproval({
     planHash,
     obligationId: input.obligationId,
     approver: "human:owner",
     decision,
     restatement: "test",
-    now: 1_000,
+    now,
   });
 }
 
@@ -259,6 +260,156 @@ test("a refusal at the send leaves no debt stuck: the next plan still pays once"
     const paid = await settleObligation(deps(store, provider), b);
     assert.equal(paid.state, "SETTLED", paid.detail);
     assert.equal(provider.totalSends(), 1);
+    store.close();
+  }
+});
+
+test("a rejected plan does not hold the debt against a corrected one", async () => {
+  const store = new Store();
+  const provider = new FixtureProvider();
+  const a = invoice(ONE);
+  const hashA = await propose(store, provider, a);
+  decide(store, hashA, a, "REJECTED"); // what approve.ts --reject records; no settle call follows
+
+  const next = await settleObligation(deps(store, provider), invoice(TWO));
+  assert.equal(next.state, "AWAITING_APPROVAL", `${next.refusal}: ${next.detail}`);
+  store.close();
+});
+
+test("a dry run with no verdict holds a concurrent call for the same plan too", async () => {
+  const store = new Store();
+  const provider = new FixtureProvider();
+  const a = invoice(ONE);
+  const hashA = await propose(store, provider, a);
+  decide(store, hashA, a, "APPROVED");
+
+  const simulate = provider.simulate.bind(provider);
+  let dryRuns = 0;
+  provider.simulate = async (body) => {
+    if (++dryRuns === 1) {
+      await provider.execute({ leaked: true }, "leak"); // the dry run executed and said nothing
+      return { kind: "UNKNOWN", code: "timeout", detail: "lost" };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return simulate(body);
+  };
+  const head = gate();
+  const d = deps(store, provider, { currentBlock: async () => (await head.wait, 1) });
+  const both = [settleObligation(d, a), settleObligation(d, a)];
+  head.open();
+  const out = await Promise.all(both);
+
+  assert.equal(dryRuns, 1, "the second call ran its own dry run");
+  assert.equal(provider.totalSends(), 1, `paid ${provider.totalSends()} times: ${out.map((o) => o.state)}`);
+  store.close();
+});
+
+test("a crash at the send claim leaves no attempt and keeps the preflight watched", async () => {
+  const store = new Store();
+  const provider = new FixtureProvider();
+  const a = invoice(ONE);
+  const hashA = await propose(store, provider, a);
+  decide(store, hashA, a, "APPROVED");
+  store.rawExecForTests(
+    "CREATE TRIGGER crash BEFORE UPDATE OF first_send_at ON attempts BEGIN SELECT RAISE(ABORT, 'crash at the claim'); END",
+  );
+
+  await assert.rejects(settleObligation(deps(store, provider), a), /crash at the claim/);
+  assert.equal(provider.totalSends(), 0);
+  assert.equal(store.getAttempt(1), undefined, "the attempt must roll back with the claim");
+  assert.ok(store.pendingJobKinds().includes("OBSERVE_PREFLIGHT"), "nothing would ever look at this debt again");
+  store.close();
+});
+
+test("with a quorum, every counted approval must still be fresh", async () => {
+  const sign = (store: Store, planHash: string, input: { obligationId: string }, approver: string, now: number) =>
+    store.recordApproval({ planHash, obligationId: input.obligationId, approver, decision: "APPROVED", restatement: "t", now });
+  const late = 1_000 + 900_000; // the last millisecond of an approval given at t = 1000
+
+  for (const [now, slowMs, expected] of [
+    [late + 1, 0, "AWAITING_APPROVAL"], // one of the two is already old
+    [late - 20, 100, "PLAN_EXPIRED"], // one of the two gets old during the dry run
+  ] as const) {
+    const store = new Store();
+    const provider = new FixtureProvider();
+    const a = invoice(ONE);
+    const hashA = await propose(store, provider, a);
+    sign(store, hashA, a, "human:alice", 1_000);
+    sign(store, hashA, a, "human:bob", late - 20);
+    const simulate = provider.simulate.bind(provider);
+    provider.simulate = async (body) => {
+      await new Promise((resolve) => setTimeout(resolve, slowMs));
+      return simulate(body);
+    };
+
+    const out = await settleObligation(deps(store, provider, { quorum: 2 }), { ...a, now });
+    assert.equal(out.state, expected, out.detail);
+    assert.equal(provider.totalSends(), 0);
+    store.close();
+  }
+});
+
+const watched: WatchInvoice = {
+  requestId: "01req-watched",
+  paymentReference: REF,
+  payee: PAYEE,
+  amountBaseUnits: ONE,
+  feeAmount: "0",
+  feeAddress: FEE,
+  tokenAddress: FAU,
+};
+const unpaid = { found: false, scannedBlocks: 450_000, truncated: false, conflictingLogs: [], negativeCorroborations: 2 };
+const watchDeps = (store: Store, more: Record<string, unknown> = {}) =>
+  ({
+    store,
+    fetchInvoice: async () => ({
+      requestId: watched.requestId,
+      paymentReference: REF,
+      payee: PAYEE,
+      invoiceBaseUnits: ONE,
+      feeBaseUnits: "0",
+      feeRecipient: FEE,
+      tokenAddress: FAU,
+    }),
+    findPayment: async () => unpaid,
+    ...more,
+  }) as unknown as WatchDeps;
+const signWatched = (store: Store, planHash: string, now: number) =>
+  decide(store, planHash, { obligationId: obligationId(NAMESPACE, watched.requestId) }, "APPROVED", now);
+
+test("a watcher that cannot send leaves an approved debt payable", async () => {
+  const store = new Store();
+  const [first] = await watchPass(watchDeps(store), [watched], 1_000_000);
+  assert.equal(first.state, "AWAITING_APPROVAL", first.detail);
+  signWatched(store, first.planHash!, 1_010_000);
+
+  const [second] = await watchPass(watchDeps(store), [watched], 1_020_000);
+  assert.equal(second.state, "AWAITING_APPROVAL", `${second.state}: ${second.detail}`);
+  assert.match(second.detail, /approved; this watcher cannot send/);
+  assert.equal(second.approvalCommand, null);
+  store.close();
+});
+
+test("a watcher does not send an approval that expired while the pass was running", async () => {
+  const ttlMs = 3_600_000; // the watcher's policy, src/plan.ts buildPolicy
+  const t0 = 1_000_000;
+  // Both passes start 500 ms before the approval runs out. The fast one must send: it shows the
+  // approval was still good at pass start. The slow one reads the chain for 600 ms first.
+  for (const [scanMs, sends] of [
+    [0, 1],
+    [600, 0],
+  ] as const) {
+    const store = new Store();
+    const provider = new FixtureProvider();
+    const [first] = await watchPass(watchDeps(store, { provider }), [watched], t0);
+    signWatched(store, first.planHash!, t0);
+    const findPayment = async () => {
+      await new Promise((resolve) => setTimeout(resolve, scanMs));
+      return unpaid;
+    };
+
+    await watchPass(watchDeps(store, { provider, findPayment }), [watched], t0 + ttlMs - 500);
+    assert.equal(provider.totalSends(), sends, `scan of ${scanMs} ms`);
     store.close();
   }
 });

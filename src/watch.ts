@@ -275,6 +275,7 @@ export async function watchPass(
 ): Promise<WatchRow[]> {
   const provider = deps.provider ?? NO_DISPATCH_PROVIDER;
   const rows: WatchRow[] = [];
+  const passStarted = performance.now();
 
   for (const listed of invoices) {
     // The invoice comes from Request, not from the file.
@@ -431,6 +432,10 @@ export async function watchPass(
         store: deps.store,
         provider,
         policy: buildPolicy(facts, deps.standing),
+        // With no dispatch path the watcher must not act on a stored approval: it would enter
+        // preflight against a provider that cannot answer, and the debt would be stuck there.
+        // "caller" with no approval supplied means propose only. A rejection is still honoured.
+        approvalAuthority: deps.provider ? "store" : "caller",
         // Unreachable without an approval, and it is the caller after the human — the
         // resolver, or the MCP server — that owns reconciliation. Answering false rather
         // than throwing keeps a long-running poller alive if that assumption ever breaks.
@@ -449,9 +454,14 @@ export async function watchPass(
         // store by plan hash, so a human who approved this exact plan at the CLI is honoured on
         // the next tick. What this line does mean is that the POLLER never supplies one: every
         // payment from here traces to a person at a separate command.
-        now,
+        // The pass is sequential and slow. Each invoice is judged at its own time, so an approval
+        // does not stay young because it expired while an earlier invoice was being read.
+        now: now + Math.ceil(performance.now() - passStarted),
       },
     );
+
+    const approvedButCannotSend =
+      !deps.provider && outcome.planHash !== undefined && deps.store.getApproval(outcome.planHash)?.decision === "APPROVED";
 
     rows.push({
       requestId: inv.requestId,
@@ -461,13 +471,15 @@ export async function watchPass(
       refusal: outcome.refusal ?? null,
       // A log that carried the reference and paid something else is not a footnote: it is
       // either an attack or a misconfiguration, and it is the reason this row exists at all.
-      detail:
-        paid.conflicts.length > 0
+      detail: approvedButCannotSend
+        ? "approved; this watcher cannot send. Settle it with settle_obligation."
+        : paid.conflicts.length > 0
           ? `${outcome.detail} (a log carries this reference but does not pay this invoice: ${paid.conflicts.join("; ")})`
           : outcome.detail,
       planHash: outcome.planHash ?? null,
       providerWriteIssued: outcome.providerWriteIssued,
-      approvalCommand: outcome.state === "AWAITING_APPROVAL" ? approvalCommand(facts, deps.dbPath) : null,
+      approvalCommand:
+        outcome.state === "AWAITING_APPROVAL" && !approvedButCannotSend ? approvalCommand(facts, deps.dbPath) : null,
     });
   }
 

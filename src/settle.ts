@@ -520,7 +520,7 @@ function notSent(
   store: Store,
   obligationId: string,
   planHash: string,
-  refusal: "OBLIGATION_RESERVED" | "REVIEW_REJECTED" | "PLAN_EXPIRED",
+  refusal: "OBLIGATION_RESERVED" | "REVIEW_REJECTED" | "PLAN_EXPIRED" | "ALREADY_DISPATCHED",
 ): SettleOutcome {
   store.audit(obligationId, "system", "REFUSED", { code: refusal, planHash, at: "send" });
   return out({
@@ -530,6 +530,7 @@ function notSent(
       OBLIGATION_RESERVED: "this plan no longer holds the debt; nothing sent",
       REVIEW_REJECTED: "a reviewer rejected this plan before it was sent; nothing sent",
       PLAN_EXPIRED: "the approval expired before the send; nothing sent",
+      ALREADY_DISPATCHED: "another call is working on this debt; nothing sent from this one",
     }[refusal],
     providerWriteIssued: false,
     planHash,
@@ -899,7 +900,8 @@ async function settleOrRefuse(
   }
   // A quorum is counted over distinct approvers of THIS plan hash, so a second signature on
   // a different plan cannot be borrowed to reach the threshold.
-  const approvers = store.approversFor(planHash);
+  // With a quorum, each counted approval must still be fresh, not only the newest one.
+  const approvers = store.approversFor(planHash, quorum > 1 ? input.now - policy.planTtlSeconds * 1000 : undefined);
   if (approvers.length < quorum) {
     return out({
       state: "AWAITING_APPROVAL",
@@ -988,12 +990,17 @@ async function settleOrRefuse(
       preflightNonce = undefined;
     }
   }
-  // A slow call can lose its reservation while it waits above. It must not move a debt it no
-  // longer holds. store.claimSend checks again at the send, in one transaction.
-  if (store.getObligation(input.obligationId)?.reservedByPlan !== planHash) {
-    return notSent(store, input.obligationId, planHash, "OBLIGATION_RESERVED");
+  // False when another call got here first, or this plan was rejected or lost the debt while the
+  // reads above were waiting. Nothing has been asked of the provider yet.
+  if (!store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce)) {
+    const why =
+      store.getApproval(planHash)?.decision === "REJECTED"
+        ? "REVIEW_REJECTED"
+        : store.getObligation(input.obligationId)?.reservedByPlan !== planHash
+          ? "OBLIGATION_RESERVED"
+          : "ALREADY_DISPATCHED";
+    return notSent(store, input.obligationId, planHash, why);
   }
-  store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce);
   // --- 6b. the dry run, as a disposition rather than a pair of booleans ----
   //
   // Four duplicate-payment findings in three adversarial rounds all had the same shape: a caller
@@ -1085,18 +1092,23 @@ async function settleOrRefuse(
   // `reused`. Equal today, because the derivation is a function of (plan_hash, step_index). The
   // day the key's version string changes, a reused row would be sent under a new key while
   // recording the old one, and the provider's idempotency cache would hold neither.
-  const { attemptId, idempotencyKey: key } = store.openAttempt({
-    obligationId: input.obligationId,
-    planHash,
-    stepIndex,
-    idempotencyKey: idempotencyKey(input.obligationId, planHash, stepIndex),
-    // The surface that carried this attempt, read from the provider rather than assumed: every
-    // attempt used to record the REST path, MCP dispatches included, so "settled via MCP" was an
-    // operator's statement and not a read-back.
-    endpoint: deps.provider.transport === "mcp" ? "mcp:execute_contract_call" : "/api/execute/contract-call",
-    bodyJson: JSON.stringify(body),
-    now: input.now,
-  });
+  const atSend = input.now + Math.ceil(performance.now() - started);
+  const { attemptId, idempotencyKey: key, claim } = store.openAndClaim(
+    {
+      obligationId: input.obligationId,
+      planHash,
+      stepIndex,
+      idempotencyKey: idempotencyKey(input.obligationId, planHash, stepIndex),
+      // The surface that carried this attempt, read from the provider rather than assumed: every
+      // attempt used to record the REST path, MCP dispatches included, so "settled via MCP" was an
+      // operator's statement and not a read-back.
+      endpoint: deps.provider.transport === "mcp" ? "mcp:execute_contract_call" : "/api/execute/contract-call",
+      bodyJson: JSON.stringify(body),
+      now: atSend,
+    },
+    policy.planTtlSeconds * 1000,
+    quorum,
+  );
 
   // --- 8. send, but only if this attempt has never been sent --------------
   //
@@ -1110,14 +1122,8 @@ async function settleOrRefuse(
   // stopping the second send is that SQLite serialises writers and Node happened not to yield
   // between the two. `markSent` now carries `WHERE first_send_at IS NULL` and reports whether
   // it changed a row, so the claim is decided by the database, not by the scheduler.
-  // Set before the compare-and-set, not after: from here on this call may have moved money,
-  // whatever happens next.
-  progress.writeIssued = true;
-  const atSend = input.now + Math.ceil(performance.now() - started);
-  const claim = store.claimSend(attemptId, atSend, policy.planTtlSeconds * 1000);
   if (claim !== "CLAIMED") {
     if (claim !== "ALREADY_SENT") {
-      progress.writeIssued = false;
       return notSent(store, input.obligationId, planHash, claim === "NOT_HELD" ? "OBLIGATION_RESERVED" : claim);
     }
     const priorAttempt = store.getAttempt(attemptId);
@@ -1146,6 +1152,8 @@ async function settleOrRefuse(
     });
   }
 
+  // Claimed: from here on this call may have moved money, whatever happens next.
+  progress.writeIssued = true;
   let executed;
   try {
     executed = await provider.execute(body, key);

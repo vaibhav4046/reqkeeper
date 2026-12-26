@@ -302,6 +302,45 @@ describe("the approval a human is told to give is one they can actually give", (
     assert.doesNotMatch(ran.output, /recorded APPROVED/, ran.output);
   });
 
+  for (const inFlight of [false, true]) {
+    test(inFlight ? "--reject on a debt in preflight says money may have left" : "--reject gives the reservation back", async () => {
+      const action = createAction(PAYMENT_ADDRESS);
+      const requestId = channelIdFor(action);
+      const reference = derivePaymentReference(requestId, SALT, PAYMENT_ADDRESS);
+      const gatewayUrl = await startGateway(action);
+      const rpcUrl = await startChain();
+      const db = join(mkdtempSync(join(tmpdir(), "reqkeeper-approve-door-reject-")), "live.sqlite");
+      const oid = obligationId(NAMESPACE, requestId);
+
+      const planHash = await propose(db, requestId, reference, gatewayUrl, rpcUrl);
+      if (inFlight) {
+        const store = new Store(db);
+        store.setState(oid, "APPROVED");
+        assert.equal(store.beginPreflight(oid, planHash), true);
+        store.close();
+      }
+
+      const ran = await runApprove(
+        db,
+        { REQUEST_GATEWAY_URL: gatewayUrl, SEPOLIA_RPC: rpcUrl, REQKEEPER_RPC_ENDPOINTS: rpcUrl },
+        [...flagsFor(requestId, reference), "--reject"],
+      );
+
+      assert.equal(ran.code, 0, ran.output);
+      const store = new Store(db);
+      const holder = store.getObligation(oid)?.reservedByPlan;
+      store.close();
+      if (inFlight) {
+        assert.match(ran.output, /may already have left/, ran.output);
+        assert.doesNotMatch(ran.output, /can never be settled/, ran.output);
+        assert.equal(holder, planHash, "a debt in flight keeps its reservation");
+      } else {
+        assert.match(ran.output, /can never be settled/, ran.output);
+        assert.equal(holder, null, "a rejected plan still blocks a corrected one");
+      }
+    });
+  }
+
   test("a gateway that will not answer refuses the approval rather than guessing", async () => {
     // The door cannot type an anchor, so it cannot produce a matching hash without Request. The
     // old failure mode was worse than a refusal: it recorded nothing and said "no such plan".
