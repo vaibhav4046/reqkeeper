@@ -79,12 +79,13 @@ function crashingStore(real: Store): Store {
         if (prop === "reserveObligation") die("before_reservation");
         // Reconciliation has already answered yes; only the state write is missing.
         if (prop === "setState" && args[1] === "SETTLED") die("after_reconcile");
+        // The dry run has answered; nothing about the send is committed yet. The attempt row and
+        // the claim on it are one transaction, so there is no moment between them to die in.
+        if (prop === "openAndClaim") die("before_send_claim");
         const result = call.apply(target, args);
         if (prop === "reserveObligation") die("after_reservation");
         // The human decision is on the record and the obligation is APPROVED.
         if (prop === "setState" && args[1] === "APPROVED") die("after_approval");
-        // The attempt row and its outbox job are committed; `first_send_at` is still null.
-        if (prop === "openAttempt") die("after_open_attempt");
         return result;
       };
     },

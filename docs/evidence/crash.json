@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-16T03:16:22.130Z",
+  "generatedAt": "2026-12-26T20:21:36.343Z",
   "mode": "FIXTURE",
   "chainId": 11155111,
   "note": "One obligation and one database per checkpoint. The child is killed with a real SIGKILL at the named moment, then the outbox is drained by the shipped worker and the agent retries settlement with the real provider. Sends are counted by an out-of-process KeeperHub fixture, so the count survives the kill. End states differ by checkpoint and that is the result, not a defect; `duplicate` is the cell that must be false on every row.",
@@ -7,7 +7,7 @@
     "before_reservation",
     "after_reservation",
     "after_approval",
-    "after_open_attempt",
+    "before_send_claim",
     "after_mark_sent_before_execute",
     "after_execute_before_receipt",
     "while_polling",
@@ -83,9 +83,9 @@
       "proof": "killed at after_approval before anything reached the provider; the debt was still owed, the retry answered SETTLED/- and it was paid exactly 1 time"
     },
     {
-      "checkpoint": "after_open_attempt",
+      "checkpoint": "before_send_claim",
       "reached": true,
-      "childSaid": "CRASH@after_open_attempt",
+      "childSaid": "CRASH@before_send_claim",
       "sendsBeforeRecovery": 0,
       "stateAfterWorker": "PAYMENT_PREFLIGHT",
       "pendingJobs": 1,
@@ -93,7 +93,7 @@
       "finalState": "PAYMENT_PREFLIGHT",
       "totalBroadcasts": 0,
       "duplicate": false,
-      "proof": "killed at after_open_attempt; the provider was never called and nothing was ever sent. Recovery ended at PAYMENT_PREFLIGHT and the retry answered PAYMENT_PREFLIGHT/ALREADY_DISPATCHED — uncertain, held open for reconciliation and a human, and never resolved by sending"
+      "proof": "killed at before_send_claim; the provider was never called and nothing was ever sent. Recovery ended at PAYMENT_PREFLIGHT and the retry answered PAYMENT_PREFLIGHT/ALREADY_DISPATCHED — uncertain, held open for reconciliation and a human, and never resolved by sending"
     },
     {
       "checkpoint": "after_mark_sent_before_execute",
@@ -166,7 +166,7 @@
       "executionId": "exec-fixture-1",
       "transactionHash": "0x0001abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a8370c680",
+      "reference": "0x00001a2b40404d50",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -174,7 +174,7 @@
       "executionId": "exec-fixture-2",
       "transactionHash": "0x0002abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a8370f001",
+      "reference": "0x00001a2b40407591",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -182,7 +182,7 @@
       "executionId": "exec-fixture-3",
       "transactionHash": "0x0003abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a83711002",
+      "reference": "0x00001a2b404092c2",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -190,7 +190,7 @@
       "executionId": "exec-fixture-4",
       "transactionHash": "0x0004abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a83717305",
+      "reference": "0x00001a2b4040e825",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -198,7 +198,7 @@
       "executionId": "exec-fixture-5",
       "transactionHash": "0x0005abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a8371af06",
+      "reference": "0x00001a2b40410386",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -206,7 +206,7 @@
       "executionId": "exec-fixture-6",
       "transactionHash": "0x0006abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a8371f2f7",
+      "reference": "0x00001a2b40411fa7",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     },
@@ -214,7 +214,7 @@
       "executionId": "exec-fixture-7",
       "transactionHash": "0x0007abababababababababababababababababababababababababababababab",
       "blockNumber": 11699994,
-      "reference": "0x00001a0a83723068",
+      "reference": "0x00001a2b40413d98",
       "to": "0xc43d766cb7c48b9b198db87441b97c09e81717a1",
       "amount": "1000000000000000000"
     }

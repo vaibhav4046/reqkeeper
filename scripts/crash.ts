@@ -67,7 +67,7 @@ const CHECKPOINTS = [
   "before_reservation",
   "after_reservation",
   "after_approval",
-  "after_open_attempt",
+  "before_send_claim",
   "after_mark_sent_before_execute",
   "after_execute_before_receipt",
   "while_polling",
