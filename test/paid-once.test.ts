@@ -228,7 +228,7 @@ test("F5: an approval that expires during the dry run never pays", async () => {
   store.close();
 });
 
-test("a refusal at the send leaves no debt stuck: a corrected plan still pays once", async () => {
+test("a refusal at the send leaves no debt stuck: the next plan still pays once", async () => {
   for (const cause of ["REVIEW_REJECTED", "PLAN_EXPIRED"] as const) {
     const store = new Store();
     const provider = new FixtureProvider();
@@ -250,9 +250,11 @@ test("a refusal at the send leaves no debt stuck: a corrected plan still pays on
     assert.equal(store.getObligation(a.obligationId)?.reservedByPlan, null, "the debt is still held");
     assert.equal(store.pendingJobCount(), 0, "a job still waits for a send that will not happen");
 
+    // A rejected plan needs a correction. An expired one may be approved again as it is, and it
+    // then reuses the unsent attempt row.
     provider.simulate = simulate;
-    const b = invoice(TWO);
-    const hashB = await propose(store, provider, b);
+    const b = cause === "REVIEW_REJECTED" ? invoice(TWO) : a;
+    const hashB = cause === "REVIEW_REJECTED" ? await propose(store, provider, b) : hashA;
     decide(store, hashB, b, "APPROVED");
     const paid = await settleObligation(deps(store, provider), b);
     assert.equal(paid.state, "SETTLED", paid.detail);
