@@ -349,6 +349,41 @@ test("with a quorum, every counted approval must still be fresh", async () => {
   }
 });
 
+test("a call whose preflight was released and taken over neither sends nor closes the new one", async () => {
+  for (const late of ["WOULD_SUCCEED", "WOULD_REVERT"] as const) {
+    const store = new Store();
+    const provider = new FixtureProvider();
+    const a = invoice(ONE);
+    const hashA = await propose(store, provider, a);
+    decide(store, hashA, a, "APPROVED");
+
+    const simulate = provider.simulate.bind(provider);
+    const firstDryRun = gate();
+    let dryRuns = 0;
+    provider.simulate = async (body) => {
+      if (++dryRuns === 1) {
+        await firstDryRun.wait;
+        return late === "WOULD_SUCCEED" ? simulate(body) : { kind: "WOULD_REVERT", detail: "late" };
+      }
+      await provider.execute({ leaked: true }, "leak"); // this one executes and says nothing
+      return { kind: "UNKNOWN", code: "timeout", detail: "lost" };
+    };
+    const first = settleObligation(deps(store, provider), a);
+    await tick();
+    // What the worker does when it can prove the first dry run is dead.
+    store.setState(a.obligationId, "PREFLIGHT_UNAVAILABLE");
+    store.releaseObligation(a.obligationId, hashA);
+    await settleObligation(deps(store, provider), { ...a, now: 2_000 }); // the second call
+    firstDryRun.open();
+    await first;
+
+    assert.equal(provider.totalSends(), 1, `${late}: the first call sent on the second call's preflight`);
+    assert.equal(store.getObligation(a.obligationId)?.state, "PAYMENT_PREFLIGHT", late);
+    assert.ok(store.pendingJobKinds().includes("OBSERVE_PREFLIGHT"), `${late}: the unanswered dry run is unwatched`);
+    store.close();
+  }
+});
+
 const watched: WatchInvoice = {
   requestId: "01req-watched",
   paymentReference: REF,

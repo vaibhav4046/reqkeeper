@@ -316,7 +316,7 @@ describe("the approval a human is told to give is one they can actually give", (
       if (inFlight) {
         const store = new Store(db);
         store.setState(oid, "APPROVED");
-        assert.equal(store.beginPreflight(oid, planHash), true);
+        assert.ok(store.beginPreflight(oid, planHash));
         store.close();
       }
 

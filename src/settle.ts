@@ -992,7 +992,8 @@ async function settleOrRefuse(
   }
   // False when another call got here first, or this plan was rejected or lost the debt while the
   // reads above were waiting. Nothing has been asked of the provider yet.
-  if (!store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce)) {
+  const preflight = store.beginPreflight(input.obligationId, planHash, input.now, preflightBlock, preflightNonce);
+  if (preflight === undefined) {
     const why =
       store.getApproval(planHash)?.decision === "REJECTED"
         ? "REVIEW_REJECTED"
@@ -1041,9 +1042,7 @@ async function settleOrRefuse(
     case "WOULD_REVERT": {
       // A verdict. The provider ran the dry run and the payment reverts, so nothing was
       // broadcast: end the observation, hand the reservation back, let a corrected plan come.
-      store.setState(input.obligationId, "SIMULATION_BLOCKED", input.now);
-      store.endPreflight(planHash);
-      store.releaseObligation(input.obligationId, planHash);
+      store.blockPreflight(input.obligationId, planHash, preflight, input.now);
       return out({ state: "SIMULATION_BLOCKED", refusal: "SIMULATION_BLOCKED", detail: outcome.detail, providerWriteIssued: false, planHash });
     }
 
@@ -1093,7 +1092,7 @@ async function settleOrRefuse(
   // day the key's version string changes, a reused row would be sent under a new key while
   // recording the old one, and the provider's idempotency cache would hold neither.
   const atSend = input.now + Math.ceil(performance.now() - started);
-  const { attemptId, idempotencyKey: key, claim } = store.openAndClaim(
+  const opened = store.openAndClaim(
     {
       obligationId: input.obligationId,
       planHash,
@@ -1106,9 +1105,13 @@ async function settleOrRefuse(
       bodyJson: JSON.stringify(body),
       now: atSend,
     },
+    preflight,
     policy.planTtlSeconds * 1000,
     quorum,
   );
+  // This call's preflight no longer stands: a release, maybe followed by another call's preflight.
+  if (!opened) return notSent(store, input.obligationId, planHash, "OBLIGATION_RESERVED");
+  const { attemptId, idempotencyKey: key, claim } = opened;
 
   // --- 8. send, but only if this attempt has never been sent --------------
   //

@@ -804,7 +804,7 @@ export class Store {
     now = Date.now(),
     preflightBlock?: number,
     preflightNonce?: number,
-  ): boolean {
+  ): number | undefined {
     return this.tx(() => {
       // Compare-and-set, so only ONE call per approval runs a dry run. A second call for the same
       // plan used to pass through here (writing the same state is a no-op) and could send while
@@ -812,8 +812,8 @@ export class Store {
       const held = this.#db
         .prepare("SELECT reserved_by_plan AS held, state FROM obligations WHERE obligation_id = ?")
         .get(obligationId) as { held: string | null; state: State } | undefined;
-      if (held?.state !== "APPROVED" || (held.held !== null && held.held !== planHash)) return false;
-      if (this.getApproval(planHash)?.decision === "REJECTED") return false;
+      if (held?.state !== "APPROVED" || (held.held !== null && held.held !== planHash)) return undefined;
+      if (this.getApproval(planHash)?.decision === "REJECTED") return undefined;
       // The chain head as the risky call was about to be made. `eth_getLogs` cannot see the
       // mempool, so a scan that covers every block and finds nothing is NOT evidence that
       // nothing was broadcast -- a transaction sent a moment ago is simply not in a block yet.
@@ -849,7 +849,7 @@ export class Store {
            VALUES (?,?,?,?,?,?)`,
         )
         .run("OBSERVE_PREFLIGHT", `preflight:${planHash}:${now}`, obligationId, null, now + PREFLIGHT_OBSERVE_DELAY_MS, now);
-      return true;
+      return this.getObligation(obligationId)!.rowVersion;
     });
   }
 
@@ -868,6 +868,19 @@ export class Store {
     this.#db
       .prepare("UPDATE jobs SET status = 'done', lease_expires_at = 0 WHERE dedupe_key LIKE ? AND status = 'pending'")
       .run(`preflight:${planHash}%`);
+  }
+
+  /**
+   * The dry run said the payment would revert: close the preflight and hand the debt back.
+   * Only while it is still this call's preflight.
+   */
+  blockPreflight(obligationId: string, planHash: string, preflight: number, now = Date.now()): void {
+    this.tx(() => {
+      if (this.getObligation(obligationId)?.rowVersion !== preflight) return;
+      this.#setStateInTx(obligationId, "SIMULATION_BLOCKED", now);
+      this.endPreflight(planHash);
+      this.#releaseInTx(obligationId, planHash);
+    });
   }
 
   /**
@@ -1200,8 +1213,19 @@ export class Store {
    * openAttempt and the send claim in ONE transaction. A crash leaves neither, so the preflight
    * observation is still queued and the debt cannot be stranded between the two.
    */
-  openAndClaim(a: NewAttempt, approvalTtlMs: number, quorum: number): OpenedAttempt & { claim: SendClaim } {
+  openAndClaim(
+    a: NewAttempt,
+    preflight: number,
+    approvalTtlMs: number,
+    quorum: number,
+  ): (OpenedAttempt & { claim: SendClaim }) | undefined {
     return this.tx(() => {
+      // The row moved since this call's preflight (a release, then perhaps another call's
+      // preflight). Write nothing: closing that other preflight's observation would strand it.
+      const sent = this.#db
+        .prepare("SELECT 1 FROM attempts WHERE plan_hash = ? AND step_index = ? AND first_send_at IS NOT NULL")
+        .get(a.planHash, a.stepIndex);
+      if (!sent && this.getObligation(a.obligationId)?.rowVersion !== preflight) return undefined;
       const opened = this.#openAttemptInTx(a);
       return { ...opened, claim: this.#claimSendInTx(opened.attemptId, a.now ?? Date.now(), approvalTtlMs, quorum) };
     });
