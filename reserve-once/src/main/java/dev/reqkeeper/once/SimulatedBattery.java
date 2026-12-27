@@ -35,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 public class SimulatedBattery implements AutoCloseable {
 
     /** Ways to lose an answer. HANG keeps the caller waiting after the command ran, HANG_BEFORE instead of running it. */
-    public enum Fault { NONE, REPLY_LOST, REQUEST_LOST, REJECT, GARBLED, HANG, HANG_BEFORE }
+    public enum Fault { NONE, REPLY_LOST, REQUEST_LOST, REJECT, GARBLED, HANG, HANG_BEFORE, LONG_REF }
 
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, List<String>> journal = new ConcurrentHashMap<>();
@@ -106,6 +106,7 @@ public class SimulatedBattery implements AutoCloseable {
                 sleep(Duration.ofSeconds(60));
                 exchange.close();
             }
+            case LONG_REF -> reply(exchange, 200, Map.of("status", "completed", "executionId", ref.repeat(20)));
             default -> reply(exchange, 200, Map.of("status", "completed", "executionId", ref));
         }
     }

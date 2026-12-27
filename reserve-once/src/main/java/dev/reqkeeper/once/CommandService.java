@@ -10,6 +10,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +30,8 @@ public class CommandService {
             super(message);
         }
     }
+
+    private static final Logger log = LoggerFactory.getLogger(CommandService.class);
 
     private final CommandStore store;
     private final Device device;
@@ -97,23 +101,32 @@ public class CommandService {
     @Scheduled(fixedDelayString = "${rk.resolve-interval:5s}")
     public void resolve() {
         for (var command : store.open()) {
-            String key = command.getCommandKey();
-            switch (State.valueOf(command.getState())) {
-                case RESERVED -> {
-                    // Never claimed, so never sent. The claim also refuses an expired command.
-                    if (command.getValidUntil().isBefore(now())) {
-                        store.move(key, State.NOT_EXECUTED, null, State.RESERVED);
-                    }
-                }
-                case SENDING -> {
-                    // The sender may still be waiting for its reply. Give it twice its own limit.
-                    if (command.getFirstSendAt().isBefore(now().minus(settings.sendTimeout().multipliedBy(2)))) {
-                        store.move(key, State.UNKNOWN, null, State.SENDING);
-                    }
-                }
-                case UNKNOWN -> device.journal(key).ifPresent(journal -> judge(command, journal));
-                default -> { }
+            try {
+                resolve(command);
+            } catch (RuntimeException e) {
+                // One bad row must not stop the rows after it. It stays open for the next pass.
+                log.warn("could not resolve command {}", command.getCommandKey(), e);
             }
+        }
+    }
+
+    private void resolve(CommandsRecord command) {
+        String key = command.getCommandKey();
+        switch (State.valueOf(command.getState())) {
+            case RESERVED -> {
+                // Never claimed, so never sent. The claim also refuses an expired command.
+                if (command.getValidUntil().isBefore(now())) {
+                    store.move(key, State.NOT_EXECUTED, null, State.RESERVED);
+                }
+            }
+            case SENDING -> {
+                // The sender may still be waiting for its reply. Give it twice its own limit.
+                if (command.getFirstSendAt().isBefore(now().minus(settings.sendTimeout().multipliedBy(2)))) {
+                    store.move(key, State.UNKNOWN, null, State.SENDING);
+                }
+            }
+            case UNKNOWN -> device.journal(key).ifPresent(journal -> judge(command, journal));
+            default -> { }
         }
     }
 

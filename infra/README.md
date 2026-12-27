@@ -23,8 +23,9 @@ About **US$11 a month**, nearly all of it the database, which runs all the time.
 
 ```bash
 cd infra
-terraform init
+terraform init                      # set project_id and billing_account in terraform.tfvars first
 terraform apply -target=google_artifact_registry_repository.images -var image=none
+gcloud auth configure-docker europe-west2-docker.pkg.dev
 docker build -f ../reserve-once/Dockerfile -t <image_repository>/app:v1 .. && docker push <image_repository>/app:v1
 terraform apply -var image=<image_repository>/app:v1
 gcloud run services proxy reserve-once --region europe-west2 --port 8200

@@ -178,7 +178,13 @@ export function openPostgres(url: string): SqlDb {
         // PostgreSQL only warns on a nested BEGIN, and the inner COMMIT would then end the OUTER
         // transaction half way. `Store.audit` relies on SQLite's refusal, so refuse the same way.
         if (inTransaction) throw new Error("cannot start a transaction within a transaction");
-        call({ sql: `BEGIN; ${LOCK}`, params: [] });
+        try {
+          call({ sql: `BEGIN; ${LOCK}`, params: [] });
+        } catch (e) {
+          // BEGIN may have run and the lock failed. Leave no aborted transaction behind.
+          if (!broken) call({ sql: "ROLLBACK", params: [] });
+          throw e;
+        }
         inTransaction = true;
         return;
       }

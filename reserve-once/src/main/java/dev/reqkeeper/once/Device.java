@@ -51,7 +51,7 @@ public class Device {
             var response = http.send(request, HttpResponse.BodyHandlers.ofString());
             JsonNode body = json.readTree(response.body());
             if (response.statusCode() / 100 == 2 && "completed".equals(body.path("status").asString(""))) {
-                return new Verdict(State.SUCCEEDED, body.path("executionId").asString(null));
+                return new Verdict(State.SUCCEEDED, ref(body));
             }
             if (response.statusCode() == 422 && body.path("executed").isBoolean() && !body.path("executed").asBoolean()) {
                 return new Verdict(State.REFUSED, null);
@@ -63,6 +63,12 @@ public class Device {
         } catch (Exception e) {
             return Verdict.UNKNOWN;
         }
+    }
+
+    /** The device chooses this string, so it is cut to what the column holds. */
+    private static String ref(JsonNode body) {
+        String ref = body.path("executionId").asString(null);
+        return ref == null || ref.length() <= 128 ? ref : ref.substring(0, 128);
     }
 
     /** Empty means "could not tell", which is never the same as "did not happen". */
@@ -81,7 +87,7 @@ public class Device {
             }
             return Optional.of(new Journal(
                     body.path("executed").asBoolean(),
-                    body.path("executionId").asString(null),
+                    ref(body),
                     Instant.parse(body.path("deviceTime").asString("")),
                     Instant.parse(body.path("journalStartedAt").asString(""))));
         } catch (InterruptedException e) {

@@ -184,6 +184,14 @@ class ReserveOnceTest {
         assertEquals(0, battery.executions(key(id)));
     }
 
+    @Test
+    void anOversizeIdFromTheDeviceDoesNotBreakTheRecord() {
+        // The device chooses this string. It must not decide whether the outcome can be written.
+        String id = newId();
+        battery.fault(Fault.LONG_REF);
+        assertEquals(State.SUCCEEDED, state(send(id, Duration.ofMinutes(1))));
+    }
+
     // --- what a dead process leaves behind ---------------------------------
 
     /** A row exactly as a process leaves it when it dies at this point. */
