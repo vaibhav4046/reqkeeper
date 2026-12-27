@@ -51,8 +51,7 @@ export RK_DB_PASSWORD=<local-password>      # for ./gradlew test
 ℹ fail 0
 ```
 
-`npm run test:pg` at `1b696f5` plus the changes of `21dd90f` in the working tree. 723 existing tests
-and 4 PostgreSQL tests. The run had `fsync` off.
+`npm run test:pg` at `1ffb8cb`: 723 existing tests and 4 PostgreSQL tests. The run had `fsync` off.
 
 ```
 not run on PostgreSQL (12): these run a CLI that first checks a database FILE exists
