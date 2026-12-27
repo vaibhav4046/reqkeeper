@@ -1,5 +1,6 @@
 /**
- * Durable state. Six tables, one file, zero dependencies (node:sqlite).
+ * Durable state. Six tables. One SQLite file by default (node:sqlite, no dependency), or
+ * PostgreSQL through `src/pg-store.ts`, which runs this same class.
  *
  * Two invariants live here and nowhere else:
  *
@@ -11,7 +12,7 @@
  *
  * ponytail: SQLite is single-writer, so job claiming uses BEGIN IMMEDIATE + a lease column
  * rather than SELECT ... FOR UPDATE SKIP LOCKED. Fencing generations make a lost lease safe
- * regardless. Move to Postgres and swap claimJobs' body if more than one process ever writes.
+ * regardless. On PostgreSQL the same transaction takes an advisory lock, so the rule is the same.
  */
 
 import { DatabaseSync } from "node:sqlite";
