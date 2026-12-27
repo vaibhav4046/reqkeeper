@@ -34,8 +34,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 public class SimulatedBattery implements AutoCloseable {
 
-    /** Ways to lose an answer, for tests. HANG keeps the caller waiting after the command ran. */
-    public enum Fault { NONE, REPLY_LOST, REQUEST_LOST, REJECT, GARBLED, HANG }
+    /** Ways to lose an answer. HANG keeps the caller waiting after the command ran, HANG_BEFORE instead of running it. */
+    public enum Fault { NONE, REPLY_LOST, REQUEST_LOST, REJECT, GARBLED, HANG, HANG_BEFORE }
 
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, List<String>> journal = new ConcurrentHashMap<>();
@@ -83,7 +83,10 @@ public class SimulatedBattery implements AutoCloseable {
     private void command(HttpExchange exchange) throws IOException {
         JsonNode body = json.readTree(exchange.getRequestBody().readAllBytes());
         Fault now = fault;
-        if (now == Fault.REQUEST_LOST) {
+        if (now == Fault.HANG_BEFORE) {
+            sleep(Duration.ofSeconds(60));
+        }
+        if (now == Fault.REQUEST_LOST || now == Fault.HANG_BEFORE) {
             exchange.close();
             return;
         }
