@@ -1,0 +1,33 @@
+:root { --ink: #14231d; --muted: #47574f; --paper: #f4f1e8; --card: #fffdf7; --line: #c9c2ad; --accent: #0b5d46; --warn: #8a4b00; --bad: #9b1c1c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 "IBM Plex Sans", "Segoe UI", sans-serif; }
+main { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font: 700 clamp(1.8rem, 5vw, 3rem)/1.1 Georgia, serif; margin: 0; }
+h2 { font: 700 1.25rem Georgia, serif; margin: 0 0 .75rem; }
+.simulated { display: inline-block; margin: .5rem 0 0; padding: .15rem .6rem; background: #ffe08a; border: 2px solid var(--ink); font-weight: 700; }
+.error { color: var(--bad); font-weight: 700; }
+section { margin-top: 1.5rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); box-shadow: 4px 4px 0 var(--line); }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 0 0 1rem; }
+dt { color: var(--muted); font-size: .85rem; }
+dd { margin: 0; font: 700 1.6rem Georgia, serif; font-variant-numeric: tabular-nums; }
+figure { margin: 0; }
+figcaption { color: var(--muted); font-size: .85rem; }
+svg { display: block; width: 100%; height: 5rem; }
+line { stroke: var(--line); vector-effect: non-scaling-stroke; }
+polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+label { display: grid; gap: .25rem; font-weight: 600; }
+select, input, button { font: inherit; padding: .5rem .75rem; border: 2px solid var(--ink); background: #fff; color: var(--ink); }
+input { width: 7rem; }
+button { cursor: pointer; background: var(--accent); color: #fff; font-weight: 700; }
+button.quiet { background: #fff; color: var(--ink); }
+button:hover:not(:disabled) { box-shadow: 3px 3px 0 var(--ink); }
+button:disabled { cursor: not-allowed; border-style: dashed; color: var(--muted); }
+:focus-visible { outline: 3px solid #b35c00; outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.state { display: inline-block; margin-right: .35rem; }
+.SUCCEEDED { color: var(--accent); }
+.UNKNOWN, .SENDING, .RESERVED { color: var(--warn); }
+.REFUSED, .CONFLICT { color: var(--bad); }
