@@ -7,7 +7,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "gap-proof-**"]
   pull_request:
 
 jobs:
@@ -56,3 +56,77 @@ jobs:
       # Credential-free by construction: it imports no provider and cannot move money.
       - name: verify every public claim
         run: npm run verify:all
+
+  # The same settlement store on PostgreSQL, and the same race against the Java service.
+  postgres-and-java:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: reqkeeper
+        ports: ["5534:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+          --shm-size 256m
+    env:
+      REQKEEPER_PG_URL: postgres://postgres@127.0.0.1:5534/reqkeeper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+      - run: docker restart ${{ job.services.postgres.id }} && until docker exec ${{ job.services.postgres.id }} pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+      - name: the existing suite on PostgreSQL
+        run: npm run test:pg
+      - name: crash lottery on PostgreSQL
+        run: npm run crash -- --store postgres
+      - name: Java tests and jar
+        working-directory: reserve-once
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "CREATE DATABASE reserve_once"
+          ./gradlew test bootJar --console=plain
+      - name: the same race, TypeScript and Java, then kill the Java service mid-send
+        run: npm run race:compare
+
+  # The containers, then the accessibility check against the page they serve.
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: docker compose up -d --build --wait
+      - name: install, build and type check the dashboard
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: wait for the service
+        run: curl --retry 60 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:8200/api/commands
+      - name: axe
+        working-directory: dashboard
+        run: npm run axe
+      - if: always()
+        run: docker compose logs --tail 100 && docker compose down
+
+  # Format and validate only. Nothing here has cloud credentials, and nothing is applied.
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - working-directory: infra
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -input=false
+          terraform validate

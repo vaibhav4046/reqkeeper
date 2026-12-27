@@ -65,6 +65,89 @@ read back from the file that reports them. Artifact:
 - **Every claim, with its evidence:** [`docs/TRUTH.md`](docs/TRUTH.md) (generated, never typed)
 - **Every open finding:** [`hackathon/audit/STATUS.md`](hackathon/audit/STATUS.md)
 
+## The same rule in Java and PostgreSQL, on a SIMULATED battery
+
+A battery command has the same problem as a payment. A lost reply must not send it twice.
+`reserve-once/` is a Java 21 Spring Boot service (jOOQ, Flyway, PostgreSQL) for that case. The
+battery is **simulated**. No hardware and no real data are used.
+
+![Dashboard with simulated readings and one command that ran once](docs/img/dashboard.png)
+
+```bash
+docker compose up --build      # then open http://127.0.0.1:8200
+```
+
+```mermaid
+flowchart LR
+  U[Dashboard or client] -->|POST command id| S[reserve-once service]
+  S -->|1. reserve the id  2. claim the send| P[(PostgreSQL)]
+  S -->|3. send once| B[SIMULATED battery]
+  S -.->|unknown: read the journal, never send| B
+  B -->|readings, at least once| S
+```
+
+| State | Meaning | Can it send again? |
+|---|---|---|
+| `RESERVED` | The id is claimed. Nothing left the service. | One caller can claim the send. |
+| `SENDING` | One caller holds the send. | No |
+| `UNKNOWN` | No verdict: timeout, lost reply, odd body, dead process. | No |
+| `SUCCEEDED`, `REFUSED` | The device said so. | No |
+| `NOT_EXECUTED` | Proved: it did not run and cannot run. | No. Use a new id. |
+| `CONFLICT` | Evidence disagrees. A person must look. | No |
+
+"Not in the journal" alone proves nothing, because the command can still be on its way. The service
+concludes `NOT_EXECUTED` only when both facts hold: the device clock is past `validUntil` (the
+device then refuses the command), and the journal is older than the send.
+
+### Both implementations, one referee
+
+```bash
+cd reserve-once && ./gradlew bootJar && cd ..
+REQKEEPER_PG_URL=postgres://user:password@127.0.0.1:5534/reqkeeper npm run race:compare
+```
+
+One counting fixture counts each call that reaches the provider.
+
+| implementation | callers | posts | executed | duplicates | after restart |
+|---|---|---|---|---|---|
+| TypeScript + SQLite | 50 processes | 1 | 1 | 0 | 0 |
+| TypeScript + PostgreSQL | 50 processes | 1 | 1 | 0 | 0 |
+| Java + PostgreSQL | 50 requests, 2 JVMs | 1 | 1 | 0 | 0 |
+
+The command also kills the Java service with a command in flight:
+
+| Killed | After restart | Final | Times run |
+|---|---|---|---|
+| after the battery ran it | `SENDING` | `SUCCEEDED` | 1 |
+| before the battery ran it | `SENDING` | `NOT_EXECUTED` | 0 |
+
+`npm run crash -- --store postgres` runs the nine TypeScript kill points on PostgreSQL.
+`npm run test:pg` runs the existing suite on PostgreSQL. 16 tests are SQLite-only and are not run
+there. `scripts/test-pg.mjs` names each one and says why.
+
+### Design decisions
+
+- **One TypeScript store, two databases.** A second copy of the store would drift. `src/pg-store.ts`
+  gives the same class a synchronous PostgreSQL connection.
+- **Java uses no transaction and no lock.** Each write is one statement that names the state it
+  expects. The send claim is committed before the send.
+- **No Redis.** The claim must survive a restart and must never expire. A Redis lock expires, and a
+  replica can lose it at failover. That gives two sends. The load here needs no cache.
+- **No Kafka.** One simulated battery sends one reading each two seconds. The sender buffers and
+  retries, and the primary key stores each reading once.
+- **No port of approval, policy or the hash-chained audit log.** Those belong to payments.
+
+### Limits of this part
+
+- The service has no login and no rate limit. Compose binds it to loopback. Cloud Run allows only
+  named identities.
+- The TypeScript PostgreSQL store runs one write transaction at a time across the database.
+- The CLI tools (`resolve`, `approve`) open SQLite files only.
+- The proof of `NOT_EXECUTED` assumes that the device enforces `validUntil` and that its clock does
+  not go back.
+- The Java race is two JVMs on one machine, with a fixture. It is not a load test.
+- Terraform for Cloud Run is in [`infra/`](infra/README.md). It was validated and never applied.
+
 ## When you should not use this
 
 If your payer can be an ERC-7710 delegator smart account, **use MetaMask's Delegation Framework
@@ -116,11 +199,11 @@ Request's own detection uses, and **47 of 47** recorded payment references re-de
 
 ## Run everything else
 
-`verify:all` and `npm test` need no install — `src/` and `scripts/` have no runtime
-dependencies. `typecheck` and `build` call `tsc`, so those two want `npm install` first.
+`verify:all` and `npm test` need no install. The SQLite path has no runtime dependency.
+PostgreSQL mode needs `pg`. `typecheck` and `build` call `tsc`. Run `npm install` for those.
 
 ```bash
-npm install           # only for typecheck and build; everything above runs without it
+npm install           # for typecheck, build and PostgreSQL mode
 
 npm test              # 739 tests, 142 suites
 npm run typecheck     # tsc --noEmit
@@ -281,8 +364,8 @@ fencing generations, and a hash-chained audit trail.
 
 ## Development
 
-Node 24, zero dependencies in `src/`. `node --experimental-strip-types`, `node --test`, SQLite via
-`node:sqlite`. `npm test && npm run typecheck && npm run build` before every push.
+Node 24. `node --experimental-strip-types`, `node --test`, SQLite via `node:sqlite`, and optional
+PostgreSQL via `pg`. `npm test && npm run typecheck && npm run build` before every push.
 
 ## Licence
 
