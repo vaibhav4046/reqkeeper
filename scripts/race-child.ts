@@ -10,7 +10,8 @@ import { KeeperHubProvider } from "../src/keeperhub.ts";
 import { findPaymentByReference } from "../src/chain.ts";
 import { buildPolicy, buildSourceFacts, buildSteps, FAU, NAMESPACE, type InvoiceFacts } from "../src/plan.ts";
 import { settleObligation } from "../src/settle.ts";
-import { Store } from "../src/store.ts";
+import { openStore } from "../src/pg-store.ts";
+import type { Store } from "../src/store.ts";
 
 const [dbPath, baseUrl, rpcUrl, requestId, reference, payee, amount, startAtRaw, orderRaw] = process.argv.slice(2);
 const startAt = Number(startAtRaw);
@@ -33,7 +34,7 @@ let store: Store | undefined;
 try {
   // Opening is itself contended — two processes creating one schema at the same instant is the
   // exact scenario, and the constructor retries rather than dying on `database is locked`.
-  store = new Store(dbPath);
+  store = openStore(dbPath);
 
   // `baseUrl === "LIVE"` means the real platform and the real chain. Everything else is the
   // counting fixture. The provider, the calldata gate and the settle path are identical either
@@ -50,6 +51,9 @@ try {
   });
 
   // Barrier. Both processes are already warm; they enter settleObligation on the same tick.
+  // Sleep most of the wait: fifty processes spinning for seconds starve the ones still opening.
+  const lateAtBarrier = Date.now() >= startAt;
+  await new Promise((r) => setTimeout(r, Math.max(0, startAt - Date.now() - 20)));
   while (Date.now() < startAt) {
     /* spin */
   }
@@ -96,6 +100,7 @@ try {
   );
 
   say({
+    lateAtBarrier,
     state: outcome.state,
     refusal: outcome.refusal ?? null,
     providerWriteIssued: outcome.providerWriteIssued,

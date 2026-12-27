@@ -64,6 +64,15 @@ if (LIVE && existsSync(".env")) {
 // real payment, so the blast radius of a bug is bounded by the smallest N that still races.
 const WORKERS = flag("workers", LIVE ? 3 : 50);
 const JSON_ONLY = argv.includes("--json");
+// The same race with every worker on one PostgreSQL database instead of one SQLite file.
+const PG = argv[argv.indexOf("--store") + 1] === "postgres";
+const PG_URL = process.env.REQKEEPER_PG_URL;
+if (PG && (LIVE || !PG_URL)) {
+  console.error("--store postgres needs REQKEEPER_PG_URL, and is fixture only.");
+  process.exit(2);
+}
+// The recorded artifact describes the SQLite run. Other runs print their numbers and keep no file.
+const WRITE = !PG && !argv.includes("--no-write");
 const OUT = LIVE ? "docs/evidence/race-live.json" : "docs/evidence/race.json";
 
 const PAYEE = "0xc43d766CB7c48B9B198db87441b97c09e81717A1";
@@ -77,6 +86,7 @@ interface WorkerLine {
   refusal: string | null;
   providerWriteIssued: boolean;
   txHash: string | null;
+  lateAtBarrier?: boolean;
   planHash?: string | null;
 }
 
@@ -135,7 +145,8 @@ async function wave(db: string, fx: KeeperHubFixture, requestId: string, referen
   const before = fx.counters();
   // Every worker is spawned first and only then released, so "concurrent" is a fact about the
   // run rather than a hope. Spawning them one at a time measures nothing.
-  const startAt = Date.now() + 400 + WORKERS * 12;
+  // A PostgreSQL worker takes longer to open than a SQLite one, so its barrier is further away.
+  const startAt = Date.now() + 400 + WORKERS * (PG ? 250 : 12);
   const workers = await Promise.all(
     Array.from({ length: WORKERS }, (_, i) => runWorker(db, fx, requestId, reference, startAt, i)),
   );
@@ -222,7 +233,7 @@ const fx = new KeeperHubFixture();
 await fx.start();
 
 const dir = mkdtempSync(join(tmpdir(), "rk-race-"));
-const db = join(dir, "race.sqlite");
+const db = PG ? `${PG_URL}?schema=race_${Date.now().toString(16)}` : join(dir, "race.sqlite");
 
 let requestId: string;
 let reference: string;
@@ -403,7 +414,7 @@ const artifact = {
 // 10 and overwrote the 50-worker artifact on every push, quietly demoting the headline claim
 // while every check still reported green. Evidence may be replaced by evidence at least as
 // strong, or by someone who passes --force and has therefore said out loud that they mean it.
-if (existsSync(OUT) && !argv.includes("--force")) {
+if (WRITE && existsSync(OUT) && !argv.includes("--force")) {
   const prior = JSON.parse(readFileSync(OUT, "utf8")) as { workers?: number };
   if (typeof prior.workers === "number" && prior.workers > WORKERS) {
     console.error("");
@@ -416,8 +427,10 @@ if (existsSync(OUT) && !argv.includes("--force")) {
   }
 }
 
-mkdirSync("docs/evidence", { recursive: true });
-writeFileSync(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
+if (WRITE) {
+  mkdirSync("docs/evidence", { recursive: true });
+  writeFileSync(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
+}
 await fx.stop();
 rmSync(dir, { recursive: true, force: true });
 
@@ -445,7 +458,9 @@ if (JSON_ONLY) {
   for (const [k, n] of [...tally.entries()].sort((a, b) => b[1] - a[1])) {
     console.log(`    x${String(n).padStart(3)}  ${k}`);
   }
-  console.log(`\n  written to ${OUT}\n`);
+  const late = [...first.workers, ...second.workers].filter((w) => w.lateAtBarrier).length;
+  console.log(`\n  store: ${PG ? "PostgreSQL" : "SQLite"}; workers that opened after the barrier: ${late}`);
+  console.log(WRITE ? `  written to ${OUT}\n` : "  no artifact written\n");
 }
 
 // The exit code is the gate. A run that cannot say "one payment" must not be green.

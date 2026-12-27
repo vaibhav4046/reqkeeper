@@ -46,7 +46,7 @@ import { obligationId } from "../src/identity.ts";
 import { KeeperHubProvider } from "../src/keeperhub.ts";
 import { buildPolicy, buildSourceFacts, buildSteps, NAMESPACE, type InvoiceFacts } from "../src/plan.ts";
 import { settleObligation } from "../src/settle.ts";
-import { Store } from "../src/store.ts";
+import { openStore } from "../src/pg-store.ts";
 import { drainUntilQuiet } from "../src/worker.ts";
 
 import { KeeperHubFixture } from "./fixture-keeperhub.ts";
@@ -54,6 +54,12 @@ import { KeeperHubFixture } from "./fixture-keeperhub.ts";
 const argv = process.argv.slice(2);
 const JSON_ONLY = argv.includes("--json");
 const OUT = "docs/evidence/crash.json";
+// The same nine kills with the settlement's state in PostgreSQL.
+const PG = argv[argv.indexOf("--store") + 1] === "postgres";
+if (PG && !process.env.REQKEEPER_PG_URL) {
+  console.error("--store postgres needs REQKEEPER_PG_URL.");
+  process.exit(2);
+}
 
 const PAYEE = "0xc43d766CB7c48B9B198db87441b97c09e81717A1";
 const AMOUNT = "1000000000000000000";
@@ -143,7 +149,7 @@ for (const checkpoint of CHECKPOINTS) {
   const stamp = `${Date.now().toString(16)}${rows.length}`;
   const requestId = `01crash${stamp}`;
   const reference = `0x${stamp.padStart(16, "0").slice(-16)}`;
-  const db = join(dir, `${checkpoint}.sqlite`);
+  const db = PG ? `${process.env.REQKEEPER_PG_URL}?schema=crash_${stamp}` : join(dir, `${checkpoint}.sqlite`);
   const oid = obligationId(NAMESPACE, requestId);
   const f = facts(requestId, reference);
 
@@ -167,7 +173,7 @@ for (const checkpoint of CHECKPOINTS) {
       : `NO_OUTPUT(${lastLine.slice(0, 40)})`;
 
   // --- restart. All an operator has is the database file and the chain. ------------------
-  const store = new Store(db);
+  const store = openStore(db);
 
   /** The three read-only questions recovery may ask. None of them can send. */
   const ask = {
@@ -313,8 +319,10 @@ const artifact = {
   executions: fx.executions,
 };
 
-mkdirSync("docs/evidence", { recursive: true });
-writeFileSync(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
+if (!PG) {
+  mkdirSync("docs/evidence", { recursive: true });
+  writeFileSync(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
+}
 await fx.stop();
 rmSync(dir, { recursive: true, force: true });
 
@@ -352,7 +360,7 @@ if (JSON_ONLY) {
     `  ${totals.broadcasts} payments across ${totals.checkpoints} crashes; ` +
       `no obligation was paid more than ${totals.maxBroadcastsForOneObligation} time(s).`,
   );
-  console.log(`\n  written to ${OUT}\n`);
+  console.log(PG ? "\n  store: PostgreSQL; no artifact written\n" : `\n  written to ${OUT}\n`);
 }
 
 // The exit code is the gate. Uncertainty is allowed; a second payment is not.
