@@ -1,0 +1,56 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.1'
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'org.jooq.jooq-codegen-gradle' version '3.21.10'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-jooq'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+    // Cloud Run reaches Cloud SQL through this. Unused locally.
+    runtimeOnly 'com.google.cloud.sql:postgres-socket-factory:1.31.3'
+    jooqCodegen 'org.jooq:jooq-meta-extensions:3.21.10'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Type-safe tables generated from the migration itself, so no database is needed to compile.
+jooq {
+    configuration {
+        generator {
+            database {
+                name = 'org.jooq.meta.extensions.ddl.DDLDatabase'
+                properties {
+                    property { key = 'scripts'; value = 'src/main/resources/db/migration/*.sql' }
+                    property { key = 'defaultNameCase'; value = 'lower' }
+                }
+            }
+            target { packageName = 'dev.reqkeeper.once.db' }
+        }
+    }
+}
+sourceSets.main.java.srcDir layout.buildDirectory.dir('generated-sources/jooq')
+tasks.named('compileJava') { dependsOn 'jooqCodegen' }
+
+// The dashboard is served by this service when it has been built (npm run build in ../dashboard).
+processResources {
+    from('../dashboard/dist') { into 'static' }
+}
+
+tasks.named('bootJar') { archiveFileName = 'reserve-once.jar' }
+
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat = 'full' }
+}
