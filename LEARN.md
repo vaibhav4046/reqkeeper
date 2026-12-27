@@ -1,0 +1,77 @@
+# Learn: reserve once, send once
+
+Each part has two explanations. The first is for an engineer. The second is for a five-year-old.
+The battery is simulated everywhere.
+
+## 1. The problem
+
+**Engineer.** A send has three results: success, failure, and no answer. "No answer" is the hard
+one. The action can have happened. A retry can do it twice. So the system records its intent
+before it sends, and it never turns "no answer" into "send again".
+
+**Five.** You post a letter with money in it. You do not know if it arrived. You do not post more
+money. You ask first.
+
+## 2. Reserve the id
+
+**Engineer.** The command id gives one primary key: a hash with a length before each part. So
+`("a", "b:c")` and `("a:b", "c")` cannot collide. A second insert changes nothing. A fingerprint of
+battery, action and power rejects the same id with a different command (HTTP 409). The TypeScript
+code does the same with the obligation id and the plan hash.
+
+**Five.** Each job gets one ticket with a number. You cannot get a second ticket for the same job.
+
+## 3. Claim the send
+
+**Engineer.** `UPDATE ... SET state = 'SENDING' WHERE key = ? AND state = 'RESERVED'`. PostgreSQL
+locks the row. The second updater waits, reads the new state, and changes no row. The statement
+commits before the HTTP call. A crash after it leaves `SENDING`, which nothing sends again.
+
+**Five.** Only one child can take the ball. When it is gone, the others cannot take it.
+
+## 4. Unknown stays unknown
+
+**Engineer.** Only two replies are verdicts: 2xx with `completed`, and 422 with `executed: false`.
+All other results are `UNKNOWN`. A resolver reads the device journal. It has no path to send.
+
+**Five.** If you did not hear "yes" or "no", you do not guess. You look.
+
+## 5. When is "it did not happen" true?
+
+**Engineer.** An empty journal is not proof. The request can still be in a queue. Two facts make it
+proof. The device refuses a command after `validUntil`, and its clock is past that time. The
+journal started before the send. The first fact is like the used nonce in the TypeScript code. The
+second is like a chain scan that reaches the invoice block.
+
+**Five.** "I did not see the pizza" is not "the pizza will not come". After the shop closes, and if
+you watched the door all day, it is.
+
+## 6. One store, two databases
+
+**Engineer.** The TypeScript store is synchronous. The PostgreSQL adapter runs `pg` on a worker
+thread and blocks with `Atomics.wait`. A few SQL spellings change. Each write transaction takes one
+advisory lock, which keeps SQLite's single-writer rule. PostgreSQL only warns on a nested `BEGIN`,
+so the adapter refuses it. Without that, an inner `COMMIT` ends the outer transaction.
+
+**Five.** Same recipe, new oven. We checked the cake with the same tests.
+
+## 7. Readings
+
+**Engineer.** The sender keeps a reading until the service accepts it (at least once). The primary
+key `(battery_id, taken_at)` stores it once. The buffer is in memory and holds about one hour.
+
+**Five.** You tell Mum again until she says "I heard". She writes it down only one time.
+
+## Interview questions
+
+1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica
+   can lose the key at failover. A row with a unique key does not expire.
+2. **Is this exactly once?** No. It is at most once from this service, then evidence. If no evidence
+   exists, the command stays `UNKNOWN` and a person decides.
+3. **The process dies between the claim and the send. What happens?** The row says `SENDING`. It
+   becomes `UNKNOWN`. It is never sent. After `validUntil`, the journal proves `NOT_EXECUTED`.
+4. **Why does the device not remove duplicates?** A real one can. The simulated one does not, so
+   the tests prove the service's part. An idempotent device is a second defence, not the first.
+5. **What would you change for more load?** Remove the single advisory lock in the TypeScript
+   PostgreSQL store. Read open commands in batches with `FOR UPDATE SKIP LOCKED`. Put a queue in
+   front of the readings only when one database cannot take the insert rate.
