@@ -1,0 +1,29 @@
+# The agent surface with a real invoice from Request's public gateway.
+#
+# This project does not run that server, so the check has its own workflow. When the gateway is
+# down, this run is red and says why. It does not mark `ci` as failed, and it never passes without
+# reading a real invoice. `ci` runs the same assertions on an invoice that test keys sign.
+#
+# GitHub runs a schedule only from the default branch, and stops it after 60 days with no commit.
+name: request-gateway-live
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  request-gateway-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - name: agent surface end to end, live invoice
+        run: npm run mcp:e2e

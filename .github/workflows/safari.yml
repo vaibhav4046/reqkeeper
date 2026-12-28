@@ -1,0 +1,35 @@
+# The same accessibility rules as `ci`, in Safari itself. macOS runners cost nothing for a public
+# repository. They have no Docker, so the dashboard runs against a stand-in service.
+#
+# It has its own workflow because a hosted macOS runner is not always free to take the job. A run
+# that GitHub cancels for that reason then does not mark `ci` as cancelled.
+name: safari
+
+on:
+  pull_request:
+    paths:
+      - "dashboard/**"
+      - ".github/workflows/safari.yml"
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: build the dashboard
+        working-directory: dashboard
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci && npm run build
+      - run: sudo safaridriver --enable
+      - name: axe in Safari
+        working-directory: dashboard
+        run: node axe-safari.mjs

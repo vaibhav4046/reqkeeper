@@ -252,6 +252,10 @@ One job fails each time: `request-gateway-live`. Request's public gateway answer
 not marked optional, so the run is red until Request's server answers. The `verify` job runs the same
 assertions with `npm run mcp:e2e:offline`.
 
+Later on 28 December 2026 the live job moved to its own workflow, `request-gateway-live.yml` (daily),
+and `safari` moved to `safari.yml`. At 17:01 UTC the gateway still answered HTTP 522. `mcp:e2e` now
+asks the gateway first, and stops with `gateway unavailable` and exit code 1.
+
 ### Not clean, and not run
 
 - Terraform was not run here (no `terraform` program). CI ran `fmt` and `validate`. No apply.

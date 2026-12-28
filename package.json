@@ -18,6 +18,7 @@
     "once": "node --experimental-strip-types tools/once/once.ts",
     "test:once": "node --experimental-strip-types --test \"tools/once/*.test.ts\"",
     "test:eval": "node --experimental-strip-types --test \"tools/eval/*.test.ts\"",
+    "test:probe": "node --experimental-strip-types --test \"tools/probe/*.test.ts\"",
     "crash": "node --experimental-strip-types scripts/crash.ts",
     "numbers": "node --experimental-strip-types scripts/readme-numbers.ts",
     "verify:all": "node --experimental-strip-types scripts/verify-all.ts",
@@ -52,7 +53,6 @@
     "typescript": "5.9"
   },
   "dependencies": {
-    "pg": "^8.23.1",
-    "playwright": "^1.63.0"
+    "pg": "^8.23.1"
   }
 }

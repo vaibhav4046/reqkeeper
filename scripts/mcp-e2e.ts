@@ -45,6 +45,7 @@ import { KeeperHubFixture } from "./fixture-keeperhub.ts";
 import { obligationId } from "../src/identity.ts";
 import { NAMESPACE } from "../src/plan.ts";
 import { startOfflineGateway } from "./fixture-gateway.ts";
+import { probeGateway } from "./gateway-probe.ts";
 import { Store } from "../src/store.ts";
 
 const SERVER = new URL("mcp-server.ts", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -132,7 +133,17 @@ const invoices = JSON.parse(readFileSync("docs/live-invoices.json", "utf8")) as 
 };
 const offline = process.argv.includes("--offline") ? await startOfflineGateway(invoices.invoices[0]!.payee) : null;
 const inv = offline?.invoice ?? invoices.invoices[0]!;
-const gateway = offline?.url ?? "https://sepolia.gateway.request.network";
+// The server reads REQUEST_GATEWAY_URL too, so this script and the server ask the same place.
+const gateway = offline?.url ?? process.env.REQUEST_GATEWAY_URL ?? "https://sepolia.gateway.request.network";
+
+const probe = await probeGateway(gateway, inv.requestId);
+if (!probe.ok) {
+  console.error(`\ngateway unavailable: ${gateway} ${probe.why}.`);
+  console.error("Nothing was tested. This is not a pass, and it says nothing about this code.");
+  console.error("To run the same checks without Request's gateway: npm run mcp:e2e:offline\n");
+  await offline?.stop();
+  process.exit(1);
+}
 
 const fx = new KeeperHubFixture();
 await fx.start();
@@ -142,27 +153,20 @@ await fx.start();
 // this run is really about, read from the same gateway the server will read: without it the
 // anchor is dropped, every scan comes back truncated, and the run refuses at SOURCE_UNVERIFIABLE
 // over a fixture gap rather than anything the code did.
-try {
-  // Read from the gateway directly rather than through `fetchInvoice`: the fixture has to be told
-  // the CID as well as the anchor, because the anchor is bound to the bytes it stored, and
-  // `fetchInvoice` returns the bound anchor rather than the storage location it was bound by.
-  const res = await fetch(`${gateway}/getTransactionsByChannelId?channelId=${inv.requestId}`, {
-    signal: AbortSignal.timeout(30_000),
-  });
-  const body = (await res.json()) as {
-    meta?: {
-      storageMeta?: Array<{ ethereum?: { blockNumber?: number; transactionHash?: string; blockTimestamp?: number } }>;
-      transactionsStorageLocation?: string[];
-    };
+//
+// Read from the gateway directly rather than through `fetchInvoice`: the fixture has to be told
+// the CID as well as the anchor, because the anchor is bound to the bytes it stored, and
+// `fetchInvoice` returns the bound anchor rather than the storage location it was bound by.
+const { meta } = probe.body as {
+  meta?: {
+    storageMeta?: Array<{ ethereum?: { blockNumber?: number; transactionHash?: string; blockTimestamp?: number } }>;
+    transactionsStorageLocation?: string[];
   };
-  const eth = body.meta?.storageMeta?.[0]?.ethereum;
-  const cid = body.meta?.transactionsStorageLocation?.[0];
-  if (eth?.transactionHash && eth.blockNumber !== undefined && cid) {
-    fx.announceAnchor(eth.transactionHash, eth.blockNumber, cid, eth.blockTimestamp);
-  }
-} catch {
-  // The gateway is unreachable. The server's own fetch will fail the same way and say so; this
-  // is not the place to report it.
+};
+const eth = meta?.storageMeta?.[0]?.ethereum;
+const cid = meta?.transactionsStorageLocation?.[0];
+if (eth?.transactionHash && eth.blockNumber !== undefined && cid) {
+  fx.announceAnchor(eth.transactionHash, eth.blockNumber, cid, eth.blockTimestamp);
 }
 const dir = mkdtempSync(join(tmpdir(), "rk-e2e-"));
 const dbPath = join(dir, "e2e.sqlite");
