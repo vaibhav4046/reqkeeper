@@ -5,6 +5,9 @@
 Agents can retry code. They must never retry money. ReqKeeper lets an agent retry a Request
 invoice without paying it twice.
 
+**Who it is for:** a developer whose agent or script pays a Request invoice, or sends a command that
+must not run two times. It runs on the Sepolia test network and on a simulated battery only.
+
 ## Start here
 
 **The problem.** A program sends a payment, or a command to a battery. No answer comes back. Did it
@@ -133,8 +136,8 @@ charger, unlock a door, send a message. This repository does **not** connect to 
 It has `once` for your own commands, Request invoices on the Sepolia test network, and a simulated
 battery.
 
-Not in this project: document search (RAG), a data pipeline, Kubernetes, and a hosted copy of this
-branch. Those are different projects.
+Not in this project: document search (RAG), a data pipeline, Kubernetes, and a hosted copy of the
+battery service. Those are different projects.
 
 To put your own device behind the service, set `RK_COMMAND_URL` and `RK_JOURNAL_URL`. The command
 fields are those of a battery (`batteryId`, `action`, `powerKw`). Your device must do this:
@@ -304,8 +307,10 @@ npm run axe
 npm run axe:console
 ```
 
-CI runs both checks in Chromium, Firefox and WebKit. A macOS job runs the same rules in Safari
-itself (`dashboard/axe-safari.mjs`), against a stand-in service for the dashboard.
+CI runs both checks in Chromium, Firefox and WebKit. A separate workflow,
+[`safari`](.github/workflows/safari.yml), runs the same rules in Safari itself
+(`dashboard/axe-safari.mjs`), against a stand-in service for the dashboard. It runs when
+`dashboard/` changes in a pull request, and once each week.
 
 A passing check is not proof that each person can use the page. No person tested it with a screen
 reader.
@@ -342,6 +347,16 @@ reader.
 - Reserve once is slower than a direct call. Each command is saved before and after the send, and
   those writes are the safety.
 - Terraform for Cloud Run is in [`infra/`](infra/README.md). It was validated and never applied.
+
+## Limits
+
+- Payments were made on the Sepolia test network only. No real money moved.
+- A reservation protects the callers that share one database, and no others.
+- The live invoice path needs Request's public gateway. When it is down, nothing is paid.
+- The hosted `/api/mcp` is read-only and has no login and no rate limit. Its `verify_payment` tool
+  reads public Sepolia servers each time it is called.
+- The battery service has one local load test, not a scale claim: 699 requests a second, p95 58.5 ms,
+  0 failed in 41,960 requests. See [`tools/load`](tools/load/README.md) for the set-up.
 
 ## When you should not use this
 
@@ -411,20 +426,25 @@ npm run gate-a        # Request <-> KeeperHub <-> Sepolia end to end
 npm run race          # 50 processes, one obligation, one payment (fixture provider, no chain)
 npm run crash         # kill the process at 9 checkpoints; zero duplicates (fixture, no chain)
 npm run mcp:e2e:offline
-                      # the same assertions on an invoice that test keys sign, for when
-                      #   Request's gateway is down.
+                      # the real server binary over stdin/stdout: propose, approve from a
+                      #   separate process, settle once, then hammer it and pay nothing.
+                      #   17 assertions, on an invoice that test keys sign. No credentials
+                      #   and no outside server. If you run one command from this list,
+                      #   run this one.
 npm run eval:replay   # recorded decisions of real models, run again against this code
 npm run recheck       # reads each settled payment from the chain again. It cannot send.
 npm run probe:mcp     # KeeperHub's own MCP server, read-only by default
-npm run mcp:e2e       # the real server binary over stdin/stdout: propose, approve from a
-                      #   separate process, settle once, then hammer it and pay nothing.
-                      #   17 assertions, no credentials, a few seconds. If you run one
-                      #   command from this list, run this one.
+npm run mcp:e2e       # the same as mcp:e2e:offline, with a real invoice read from Request's
+                      #   public gateway. It needs that gateway to answer.
 npm run verify:signatures
                       # every Request action of all 46 invoices: the ECDSA signer recovered
                       #   and checked against the parties the invoice names, and every anchor
                       #   bound to the transaction that stored it. Public gateway, public RPC.
 ```
+
+On 28 December 2026 the Sepolia gateway (`sepolia.gateway.request.network`) answered HTTP 522, so
+`mcp:e2e` stopped with `gateway unavailable` and CI could not run it. It has its own workflow,
+[`request-gateway-live`](.github/workflows/request-gateway-live.yml), which runs once each day.
 
 **When something is stuck, start with `npm run resolve -- --status`** — every obligation, its
 state, and one sentence on what to do next. Then

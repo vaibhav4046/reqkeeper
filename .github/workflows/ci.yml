@@ -10,6 +10,9 @@ on:
     branches: [main, "gap-proof-**"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -65,23 +68,14 @@ jobs:
       - name: agent surface end to end, offline invoice
         run: npm run mcp:e2e:offline
 
+      # The live run has its own workflow. This proves that it stops with a reason, and not with a
+      # pass, when Request's gateway does not answer. Local servers only.
+      - name: a gateway that is down is reported, not passed
+        run: npm run test:probe
+
       # Credential-free by construction: it imports no provider and cannot move money.
       - name: verify every public claim
         run: npm run verify:all
-
-  # The same agent surface, with a real invoice from Request's public gateway. It has its own job
-  # so that an outage there is visible by name and does not stop the checks above from running.
-  # It is not optional: when it fails, the run fails.
-  request-gateway-live:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - run: npm ci
-      - name: agent surface end to end
-        run: npm run mcp:e2e
 
   # The same settlement store on PostgreSQL, and the same race against the Java service.
   postgres-and-java:
@@ -162,24 +156,6 @@ jobs:
           exit $failed
       - if: always()
         run: docker compose logs --tail 100 && docker compose down
-
-  # The same accessibility rules in Safari itself. macOS runners cost nothing for a public
-  # repository. They have no Docker, so the dashboard runs against a stand-in service.
-  safari:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: build the dashboard
-        working-directory: dashboard
-        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci && npm run build
-      - run: sudo safaridriver --enable
-      - name: axe in Safari
-        working-directory: dashboard
-        run: node axe-safari.mjs
 
   # Format and validate only. Nothing here has cloud credentials, and nothing is applied.
   terraform:

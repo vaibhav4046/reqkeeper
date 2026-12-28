@@ -183,3 +183,77 @@ server really answered.
 5. **What would you change for more load?** Remove the single advisory lock in the TypeScript
    PostgreSQL store. Read open commands in batches with `FOR UPDATE SKIP LOCKED`. Put a queue in
    front of the readings only when one database cannot take the insert rate.
+
+## 21. When the other side is down
+
+**Five.** You want to check that your friend answers the phone. The phone company is broken. You do
+not say "my friend does not answer", and you do not say "my friend answered". You say "the phone line
+is broken", and you call again tomorrow.
+
+**Engineer.** The live end-to-end run needs Request's Sepolia gateway, which this project does not
+run. On 28 December 2026 it answered HTTP 522. The run then showed failures about the server, not
+about the cause. Now [`scripts/gateway-probe.ts`](scripts/gateway-probe.ts) asks the gateway first.
+No answer, an error status, a late answer or a page that is not JSON stops the run with the reason
+and exit code 1. The live run has its own daily workflow, so its red result has its own name and
+does not hide or block the other checks.
+
+**Why this and not another way.**
+
+- `continue-on-error` in GitHub Actions turns a failure into a green run. That is a false pass.
+- Retries inside the old job do not help when a server is down for hours.
+- A fake gateway only would never tell you that the real one changed. So both runs stay: the offline
+  one on each push, the live one each day.
+
+## 22. Safari in its own workflow
+
+**Five.** One helper does not always come to work. Do not stop the whole class to wait for them.
+
+**Engineer.** The Safari check needs a hosted macOS runner. GitHub sometimes cancels the job because
+none takes it, and then the whole `ci` run shows as cancelled. A separate workflow keeps the same
+check, with its own result.
+
+## 23. Why these tools
+
+| Part | Tool | Why this one, here | Why not the other |
+|---|---|---|---|
+| Tests | `node --test` | It is part of Node, so `npm test` needs no install | Jest or Vitest add packages and a build step |
+| Store | SQLite, then PostgreSQL | A primary key and a unique index are the whole duplicate defence, and both databases have them | Redis locks expire. See question 1 |
+| Agent surface | MCP over stdin/stdout | Agent programs already speak it, and the list of tools is the list of powers | A custom REST API needs a custom client for each agent |
+| Load test | k6 in a container | It prints requests per second, p95 and error rate, and installs nothing | A loop with `curl` measures mostly `curl`. autocannon is also good, but its scripts for "send, then send again" are less direct |
+| Scheduled checks | GitHub Actions `schedule` | It is already here and costs nothing for a public repository | A server of your own to watch a server is one more thing to run |
+
+## Interview questions on the payment code
+
+6. **What is the identity of a payment here?** A hash of the namespace and Request's request id
+   ([`src/identity.ts`](src/identity.ts)). The obligation is the primary key, so one debt has one row.
+7. **Why is each part of that hash written with its length?** Without it, `("a", "b:c")` and
+   `("a:b", "c")` give the same text, so two debts could share one key.
+8. **Why is there no time or random number in the idempotency key?** A retry must make the same key.
+   It is a hash of the obligation, the approved plan and the step number.
+9. **The provider has idempotency keys. Why is that not enough?** A new session can use a new key,
+   and the code notes that KeeperHub's replay window is 24 hours. The unique row does not expire.
+10. **Can the agent approve its own payment?** No tool does that. A person writes the approval with
+    the command line, and `settle_obligation` reads it from the store. It depends on the agent not
+    having a shell or write access to that database.
+11. **The provider call times out. What do you do?** Record `UNKNOWN` and do not send again. Look
+    for evidence on the chain. If there is none, a person decides.
+12. **Why ask two RPC servers before you say "not paid"?** "Not paid" is the answer that lets money
+    move. One server can return nothing and no error.
+13. **An agent sends the same payment reference in capital letters. What happens?** The reference is
+    changed to one spelling, with small letters, before it meets the unique index.
+14. **How do you know 50 callers paid only once?** `npm run race` starts 50 operating system
+    processes. A counting fixture counts each call that reaches the provider: one.
+15. **CI was red. Did you make it green by skipping the test?** No. The live test still fails when
+    the gateway is down. It moved to its own workflow, and a local test proves that a dead gateway
+    ends with exit code 1.
+
+## Your turn: one change to make yourself
+
+Make the probe try one more time. In `probeGateway`, when the status is 502, 503, 504 or 522, wait two
+seconds and ask again, one time only. Write the test first in `tools/probe/gateway-probe.test.ts`: a
+local server that fails on the first request and answers on the second. Then add a second test: a
+server that always fails is asked exactly two times. Run `npm run test:probe` and
+`npm run typecheck`.
+
+Be ready to answer: why is it safe to retry this request, when this project says never retry a
+payment? (This request only reads.)
