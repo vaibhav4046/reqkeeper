@@ -5,7 +5,7 @@ main { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 h1 { font: 700 clamp(1.8rem, 5vw, 3rem)/1.1 Georgia, serif; margin: 0; }
 h2 { font: 700 1.25rem Georgia, serif; margin: 0 0 .75rem; }
 .simulated { display: inline-block; margin: .5rem 0 0; padding: .15rem .6rem; background: #ffe08a; border: 2px solid var(--ink); font-weight: 700; }
-.error { color: var(--bad); font-weight: 700; }
+.error { color: var(--bad); font-weight: 700; margin: 1rem 0 0; padding: .5rem .75rem; border: 2px solid var(--bad); background: var(--card); }
 section { margin-top: 1.5rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); box-shadow: 4px 4px 0 var(--line); }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 0 0 1rem; }
 dt { color: var(--muted); font-size: .85rem; }
@@ -22,6 +22,7 @@ input { width: 7rem; }
 button { cursor: pointer; background: var(--accent); color: #fff; font-weight: 700; }
 button.quiet { background: #fff; color: var(--ink); }
 button:hover:not(:disabled) { box-shadow: 3px 3px 0 var(--ink); }
+select:hover, input:hover { border-color: var(--accent); }
 button:disabled { cursor: not-allowed; border-style: dashed; color: var(--muted); }
 :focus-visible { outline: 3px solid #b35c00; outline-offset: 2px; }
 .scroll { overflow-x: auto; }

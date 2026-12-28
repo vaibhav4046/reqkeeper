@@ -59,6 +59,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 
   // The service is down.
   page = await open((route) => route.fulfill(json({}, 500)));
   await page.getByRole("alert").waitFor();
+  await expectText(page, `service error ${at}`, /readings are not available/);
+  if (await page.getByText(/No (readings|commands) yet/).count()) problems.push(`service error ${at}: it says there is no data, but it cannot know`);
   await check(page, `service error ${at}`);
   await page.context().close();
 
