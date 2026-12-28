@@ -24,6 +24,7 @@ import { toHuman } from "../src/money.ts";
 import { fetchInvoice } from "../src/request.ts";
 import { derivePlan, restate } from "../src/settle.ts";
 import { Store } from "../src/store.ts";
+import { URL_ON_COMMAND_LINE, isPostgres, openStore } from "../src/pg-store.ts";
 
 /** Printed on any missing argument. A money gate that answers "go and read the source" is not one. */
 const USAGE = [
@@ -171,7 +172,11 @@ if (!existsSync(".data")) mkdirSync(".data");
 // The same workspace every other script honours. This was the one DB-touching script that
 // ignored REQKEEPER_DB, so an approval could land in a database the operator was not looking at.
 const dbPath = args.get("db") ?? process.env.REQKEEPER_DB ?? ".data/live.sqlite";
-const store = new Store(dbPath);
+if (isPostgres(dbPath) && args.has("db")) {
+  console.error(`\n${URL_ON_COMMAND_LINE}\n`);
+  process.exit(1);
+}
+const store = isPostgres(dbPath) ? openStore(dbPath) : new Store(dbPath);
 
 const policy = buildPolicy(facts);
 const sourceFacts = buildSourceFacts(facts);
