@@ -8,6 +8,19 @@ invoice without paying it twice.
 **Who it is for:** a developer whose agent or script pays a Request invoice, or sends a command that
 must not run two times. It runs on the Sepolia test network and on a simulated battery only.
 
+## Use it with your own API: once-gateway
+
+A program sends a payment, an order or an email, and no answer comes back. If it sends again, it can
+happen twice. Put once-gateway in front of the API, send an `Idempotency-Key`, and it happens once.
+
+```bash
+node gateway/once-gateway.ts --upstream https://api.example.com
+```
+
+It needs Node 24 and no packages. It holds what it cannot know, stops an AI agent that retries with a
+new key, lets an agent search what was already done (BM25 and hybrid search, over MCP), and has a
+page for the person who must decide. **[Guide, rules, measured results and limits](gateway/README.md)**.
+
 ## Start here
 
 **The problem.** A program sends a payment, or a command to a battery. No answer comes back. Did it

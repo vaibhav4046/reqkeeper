@@ -222,6 +222,36 @@ check, with its own result.
 | Load test | k6 in a container | It prints requests per second, p95 and error rate, and installs nothing | A loop with `curl` measures mostly `curl`. autocannon is also good, but its scripts for "send, then send again" are less direct |
 | Scheduled checks | GitHub Actions `schedule` | It is already here and costs nothing for a public repository | A server of your own to watch a server is one more thing to run |
 
+## 24. once-gateway, explained simply
+
+**The problem, like you are 5.** You post a letter with money. No reply comes. Do you post a second
+letter? If the first one arrived, your friend now has the money two times. A guard at the post box
+remembers each letter number. The same number goes out one time only.
+
+| Word an engineer says | What a child hears | Where it is |
+|---|---|---|
+| reverse proxy | a guard who stands in front of the door | `gateway/once-gateway.ts` |
+| idempotency key | the number written on the letter | the `Idempotency-Key` header |
+| atomic claim | only one child can grab the same number | `INSERT OR IGNORE`, then check `changes` |
+| UNKNOWN state | "I do not know if it arrived, so I will not guess" | `state = 'UNKNOWN'` |
+| fingerprint | a drawing of the letter, to see if it changed | SHA-256 of method, path, caller, body |
+| request smuggling | a second letter hidden inside the first | `passThrough`: keep the length on the body |
+| BM25 | find pages with your words; rare words count more | SQLite FTS5, `gateway/search.ts` |
+| embeddings | find pages that mean the same, with other words | `--embeddings` |
+| hybrid search, rank fusion | ask both friends, trust what both rank high | `fuse()`: 1 / (60 + rank) |
+| MCP tool | a button an AI may press | `gateway/mcp.ts`, read-only |
+| eval | a test with the real AI, counted | `gateway/agent-eval.ts` |
+
+**What to learn from the review.** 24 tests passed, and a second reader still found a hole that let
+one user steal another user's token. Tests show what you thought of. Ask someone to attack your work.
+
+**Questions an interviewer can ask you**
+
+1. Why save the key *before* sending? (If you save after, a crash between them sends again.)
+2. Why is a timeout not a failure? (The other side may have done it.)
+3. Why does a new key on each retry break idempotency, and what did you add?
+4. Why can no system promise exactly once?
+
 ## Interview questions on the payment code
 
 6. **What is the identity of a payment here?** A hash of the namespace and Request's request id

@@ -351,3 +351,41 @@ Sepolia endpoints did not answer the chain reads from that machine.
 the OSV database returned no known advisory for any of them. The same database returns 8 for
 `log4j-core 2.14.1`, so an empty answer is not a broken query. This covers the runtime libraries,
 not build plugins or the container base images.
+
+## once-gateway (2026-12-28, Linux cloud machine)
+
+`npm run test:gateway`:
+
+```
+ℹ tests 38
+ℹ pass 38
+ℹ fail 0
+```
+
+`./gateway/smoke.sh`: `ok: one send, the same answer on repeat and after a restart`
+
+`cd dashboard && npm run axe:gateway`: `axe (chromium): 11 gateway screens checked, 0 problems.`
+
+`npm run eval:search`, with `ONCE_EMBEDDINGS_KEY` set:
+
+```
+BM25                                      same words                 12/12            12/12
+BM25                                      other words                 3/12             3/12
+hybrid (BM25 + openai/text-embedding-3-small)same words                 12/12            12/12
+hybrid (BM25 + openai/text-embedding-3-small)other words                 6/12             8/12
+```
+
+`npm run eval:gateway -- --report` (the complete model):
+
+```
+gemini-flash-lite-latest, 2026-12-28: 10 tasks, the first answer of each is lost
+setup                     right   charged too often   not charged enough
+no gateway                 0/10                  10                    0
+gateway                    4/10                   6                    0
+gateway + repeat guard     9/10                   0                    1
+```
+
+A second AI reviewer attacked the gateway two times before release. It reproduced a cross-caller
+answer leak, a web page and proxy path to the control page, and a smuggled second request that could
+take another user's token. Each is fixed and has a test.
+

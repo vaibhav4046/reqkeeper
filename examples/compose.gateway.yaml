@@ -1,0 +1,15 @@
+# once-gateway in front of your own API:
+#   UPSTREAM=https://api.example.com ONCE_ADMIN_TOKEN=change-me docker compose -f examples/compose.gateway.yaml up -d
+services:
+  once-gateway:
+    build: ../gateway
+    command: ["--upstream", "${UPSTREAM:?set UPSTREAM to the API to protect}", "--duplicate-window", "${DUPLICATE_WINDOW:-600}", "--search"]
+    environment:
+      ONCE_ADMIN_TOKEN: ${ONCE_ADMIN_TOKEN:?set ONCE_ADMIN_TOKEN}
+    ports:
+      - "127.0.0.1:8300:8300"
+    volumes:
+      - once-data:/data
+    restart: unless-stopped
+volumes:
+  once-data:
