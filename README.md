@@ -277,7 +277,7 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 | `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
 | `npm run test:once` | 8 of 8 pass |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
-| `npm test` | 739 of 739 pass |
+| `npm test` | 742 of 742 pass |
 | `npm run test:pg` | 728 of 728 pass on PostgreSQL |
 | `cd reserve-once && ./gradlew test` | 17 of 17 pass |
 | `cd dashboard && npm run axe` | 12 dashboard screens, 0 problems |
@@ -398,7 +398,7 @@ PostgreSQL mode needs `pg`. `typecheck` and `build` call `tsc`. Run `npm install
 ```bash
 npm install           # for typecheck, build and PostgreSQL mode
 
-npm test              # 739 tests, 142 suites
+npm test              # 742 tests, 143 suites
 npm run typecheck     # tsc --noEmit
 npm run build         # console + api; the tree must stay clean afterwards
 npm run gate-a        # Request <-> KeeperHub <-> Sepolia end to end

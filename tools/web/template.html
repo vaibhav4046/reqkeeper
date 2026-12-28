@@ -868,7 +868,7 @@
         <div class="badge-row">
           <div class="badge-glow"><span class="pulse-dot"></span>DORAHACKS KEEPERHUB HACKATHON 2026 // AGENT ECONOMY</div>
           <div class="badge-tag">SEPOLIA TESTNET · 11155111</div>
-          <div class="badge-tag"><span>STATUS: <span id="badge-tests">739/739</span> TESTS PASSING</span></div>
+          <div class="badge-tag"><span>STATUS: <span id="badge-tests">742/742</span> TESTS PASSING</span></div>
           <div class="badge-tag">0 DUP / 50 WORKERS</div>
         </div>
 
@@ -920,9 +920,9 @@
         <!-- live KPI counters strip -->
         <div class="kpi-row" style="margin-top:24px">
           <div class="kpi-card">
-            <div class="k-num" id="land-kpi-tests">739/739</div>
+            <div class="k-num" id="land-kpi-tests">742/742</div>
             <div class="k-lbl">Tests Passing</div>
-            <div class="k-sub" id="land-kpi-suites">142 suites · all green</div>
+            <div class="k-sub" id="land-kpi-suites">143 suites · all green</div>
           </div>
           <div class="kpi-card">
             <div class="k-num" id="land-kpi-race">0 DUP</div>
@@ -1463,7 +1463,7 @@
   // --- dino pet fact typewriter & sync engine -----------------------------
   const DINO_FACTS = [
     {
-      text: "739 tests pass across 142 suites. Zero failures.",
+      text: `${D.tests} tests pass across ${D.suites} suites. Zero failures.`,
       statId: "land-kpi-tests",
     },
     {
@@ -1735,7 +1735,7 @@
       "Calldata gate armed: 0 gas wasted",
       "KeeperHub execution confirmed",
       "PR #2372 proposed to KeeperHub",
-      "739/739 tests passing across 142 suites",
+      `${D.tests}/${D.tests} tests passing across ${D.suites} suites`,
       "50 workers raced · 0 duplicate sends",
       "Roving tabindex synced · keyboard ready",
       "Database lock stops double-spending",

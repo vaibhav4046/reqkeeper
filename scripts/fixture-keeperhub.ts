@@ -315,7 +315,8 @@ export class KeeperHubFixture {
           // inside somebody else's transaction, never the transaction's own target.
           to: "0x5af5194b4b0909eb978e3cf1e25333852277f07d",
           blockNumber: `0x${e.blockNumber.toString(16)}`,
-          logs: [{ address: ERC20_FEE_PROXY, data: paymentLogData(e.to, e.amount), topics: [] }],
+          // With its topics, as the real receipt has them: the event, then the hash of the reference.
+          logs: [{ address: ERC20_FEE_PROXY, data: paymentLogData(e.to, e.amount), topics: [EVENT_TOPIC, referenceTopic(e.reference)] }],
         });
       }
       default:
