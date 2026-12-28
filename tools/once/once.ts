@@ -20,8 +20,9 @@
  * result of an earlier run is not known. 3 not run, the id names a different command. 64 usage.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -34,6 +35,7 @@ interface Job {
   fingerprint: string;
   state: "RUNNING" | "DONE" | "UNKNOWN";
   pid: number;
+  child: number | null;
   exit: string | null;
   claimed_at: string;
 }
@@ -49,20 +51,32 @@ function open(): DatabaseSync {
   db.exec("PRAGMA busy_timeout = 10000");
   db.exec(`CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, command TEXT NOT NULL, fingerprint TEXT NOT NULL,
-    state TEXT NOT NULL, pid INTEGER NOT NULL, exit TEXT, claimed_at TEXT NOT NULL)`);
+    state TEXT NOT NULL, pid INTEGER NOT NULL, exit TEXT, claimed_at TEXT NOT NULL, child INTEGER)`);
+  // A ledger from before the command's own process was recorded.
+  if (!db.prepare("PRAGMA table_info(jobs)").all().some((c) => c.name === "child")) db.exec("ALTER TABLE jobs ADD COLUMN child INTEGER");
   return db;
 }
 
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
+  // A process that ended and was not yet cleared away (a "zombie", common in containers) still
+  // answers the line above. Linux says what it is. Elsewhere, the safe answer is "alive".
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat[stat.lastIndexOf(")") + 2] !== "Z";
+  } catch {
+    return true;
+  }
 };
 
-function run(id: string, command: string[]): never {
+/** The wrapper or the command it started still lives. A killed wrapper can leave its command running. */
+const running = (job: Job) => job.state === "RUNNING" && (alive(job.pid) || (job.child !== null && alive(job.child)));
+
+async function run(id: string, command: string[]): Promise<never> {
   const db = open();
   const fingerprint = createHash("sha256").update(JSON.stringify(command)).digest("hex");
   // The claim. Only the caller whose row goes in may start the command.
@@ -75,13 +89,19 @@ function run(id: string, command: string[]): never {
     const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as unknown as Job;
     if (job.fingerprint !== fingerprint) stop(3, `not run. "${id}" already names a different command: ${job.command}`);
     if (job.state === "DONE") stop(0, `not run. "${id}" is already done (${job.claimed_at}).`);
-    if (job.state === "RUNNING" && alive(job.pid)) stop(2, `not run. "${id}" is running now (process ${job.pid}).`);
+    if (running(job)) stop(2, `not run. "${id}" is running now.`);
     stop(2, `not run. The result of "${id}" is not known. Check what it did. If it did not happen: once forget ${id} --not-done`);
   }
 
-  const child = spawnSync(command[0]!, command.slice(1), { stdio: "inherit" });
-  const ending = child.error ? child.error.message : (child.signal ?? `exit ${child.status}`);
-  const done = !child.error && child.status === 0;
+  const child = spawn(command[0]!, command.slice(1), { stdio: "inherit" });
+  if (child.pid !== undefined) db.prepare("UPDATE jobs SET child = ? WHERE id = ?").run(child.pid, id);
+  // Ctrl-C and `kill` go on to the command, and its end is then recorded.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => child.kill(signal));
+  const ended = await new Promise<{ ending: string; done: boolean }>((resolve) => {
+    child.once("error", (e) => resolve({ ending: e.message, done: false }));
+    child.once("exit", (code, signal) => resolve({ ending: signal ?? `exit ${code}`, done: code === 0 }));
+  });
+  const { ending, done } = ended;
   db.prepare("UPDATE jobs SET state = ?, exit = ? WHERE id = ?").run(done ? "DONE" : "UNKNOWN", ending, id);
   if (done) process.exit(0);
   stop(1, `"${id}" ended with ${ending}. It is not run again until you check it: once forget ${id} --not-done`);
@@ -91,7 +111,7 @@ function list(): void {
   const jobs = open().prepare("SELECT * FROM jobs ORDER BY claimed_at").all() as unknown as Job[];
   if (jobs.length === 0) return console.log("no jobs");
   for (const j of jobs) {
-    const state = j.state === "RUNNING" && !alive(j.pid) ? "UNKNOWN" : j.state;
+    const state = j.state === "RUNNING" && !running(j) ? "UNKNOWN" : j.state;
     console.log(`${state.padEnd(8)} ${j.id.padEnd(24)} ${j.claimed_at}  ${j.exit ?? ""}  ${j.command}`);
   }
 }
@@ -102,13 +122,13 @@ function forget(id: string): void {
   const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as unknown as Job | undefined;
   if (!job) stop(64, `there is no job "${id}"`);
   if (job.state === "DONE") stop(2, `"${id}" is done. To do the work again, use a new id.`);
-  if (job.state === "RUNNING" && alive(job.pid)) stop(2, `"${id}" is running now (process ${job.pid}).`);
+  if (running(job)) stop(2, `"${id}" is running now.`);
   db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
   console.log(`once: "${id}" can run again.`);
 }
 
 const [verb, id, ...rest] = process.argv.slice(2);
-if (verb === "run" && id && rest[0] === "--" && rest.length > 1) run(id, rest.slice(1));
+if (verb === "run" && id && rest[0] === "--" && rest.length > 1) await run(id, rest.slice(1));
 else if (verb === "list" && !id) list();
 else if (verb === "forget" && id && rest[0] === "--not-done") forget(id);
 else stop(64, USAGE);

@@ -25,6 +25,7 @@ import { handleRequest, SERVER_INFO, TOOLS, type McpContext } from "../src/mcp.t
 import { KeeperHubProvider } from "../src/keeperhub.ts";
 import { SEPOLIA } from "../src/plan.ts";
 import { Store } from "../src/store.ts";
+import { isPostgres, openStore } from "../src/pg-store.ts";
 
 if (existsSync(".env")) {
   for (const line of readFileSync(".env", "utf8").split(/\r?\n/)) {
@@ -59,7 +60,7 @@ const baseUrl = process.env.KEEPERHUB_BASE_URL;
 const ctx: McpContext = {
   // The same durable store the human approval CLI writes to. In-memory would mean an agent
   // could never see a human's decision, and a restart would forget what was already sent.
-  store: new Store(dbPath),
+  store: isPostgres(dbPath) ? openStore(dbPath) : new Store(dbPath),
   provider: new KeeperHubProvider({ apiKey, chainId: SEPOLIA, rpcUrl: DEFAULT_RPC, ...(baseUrl ? { baseUrl } : {}) }),
   rpcUrl: DEFAULT_RPC,
 };

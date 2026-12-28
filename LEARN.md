@@ -139,6 +139,28 @@ keeps it, and wait when it says "slow down".
 
 **Five.** You look only in this week's mail for last year's letter.
 
+## 17. Protect by method, not by path
+
+**Engineer.** A guard that checks the path `/api/commands` can be passed with `//api/commands` if the
+router reads both as one. This guard refuses every request that is not a read, so no second spelling
+helps. The token is compared in constant time, so the reply time does not leak it.
+
+**Five.** Do not guard one door by its name. Check everyone who carries something in.
+
+## 18. A dead process that still answers
+
+**Engineer.** A process that ended but was not reaped is a zombie. `kill(pid, 0)` says it exists.
+Containers without an init process keep many. Read the state in `/proc/<pid>/stat`.
+
+**Five.** The name is still on the door, but nobody is home. Look inside.
+
+## 19. Do not block the process that must answer you
+
+**Engineer.** A test ran a child with `spawnSync` while the same process served the fake chain the
+child reads. Neither could go on. The child said "could not read", which was right, and not "holds".
+
+**Five.** You cannot wait silently for an answer from yourself.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica

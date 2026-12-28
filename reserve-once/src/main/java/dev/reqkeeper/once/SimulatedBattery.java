@@ -203,6 +203,7 @@ public class SimulatedBattery implements AutoCloseable {
                     var request = HttpRequest.newBuilder(target)
                             .timeout(Duration.ofSeconds(5))
                             .header("content-type", "application/json")
+                            .header("authorization", "Bearer " + env("RK_API_TOKEN", ""))
                             .POST(HttpRequest.BodyPublishers.ofString(buffer.peekFirst()))
                             .build();
                     int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();

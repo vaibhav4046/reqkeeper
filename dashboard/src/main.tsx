@@ -68,6 +68,9 @@ function App() {
   const [last, setLast] = useState<object>();
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [needsToken, setNeedsToken] = useState(false);
+  // Kept for this tab only.
+  const [token, setToken] = useState(() => sessionStorage.getItem("rk-token") ?? "");
 
   useEffect(() => {
     let timer: number;
@@ -97,7 +100,19 @@ function App() {
     setBusy(true);
     setResult("");
     try {
-      const res = await fetch("/api/commands", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (token) headers.authorization = `Bearer ${token}`;
+      const res = await fetch("/api/commands", { method: "POST", headers, body: JSON.stringify(body) });
+      // Both of these refuse before anything happens, so the same command is safe to send again.
+      if (res.status === 401) {
+        setNeedsToken(true);
+        setResult("Not sent: the service needs a token. Enter it, then send the same command again.");
+        return;
+      }
+      if (res.status === 429) {
+        setResult("Not sent: too many commands at once. Wait a second, then send the same command again.");
+        return;
+      }
       if (!res.ok) throw new Error(`the service answered ${res.status}`);
       const command = (await res.json()) as Command;
       setResult(`Command ${short(command.commandId)}: ${MEANING[command.state] ?? command.state}.`);
@@ -155,6 +170,20 @@ function App() {
             Power (kW)
             <input type="number" min="0" max="100" step="0.5" required value={power} onChange={(e) => setPower(Number(e.target.value))} />
           </label>
+          {needsToken && (
+            <label>
+              Access token
+              <input
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  sessionStorage.setItem("rk-token", e.target.value);
+                }}
+              />
+            </label>
+          )}
           <button type="submit" disabled={busy}>{busy ? "Sending…" : "Send command"}</button>
           <button type="button" className="quiet" disabled={!last || busy} onClick={() => last && void send(last)}>
             Send the same command again

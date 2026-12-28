@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { Worker } from "node:worker_threads";
 
 import { openPostgres, openStore, toPostgres, waitForAnswer } from "../../src/pg-store.ts";
@@ -32,6 +33,26 @@ test("a late wake from the call before is not taken for the answer", () => {
   );
   worker.unref();
   assert.equal(waitForAnswer(signal, 10_000), true, "it returned before the answer was there");
+});
+
+test("the operator commands read PostgreSQL from REQKEEPER_DB, and refuse the address on the command line", { skip }, () => {
+  const url = fresh();
+  const store = openStore(url);
+  store.importObligation({
+    obligationId: "o-cli", namespace: "n", requestId: "r-cli", sourceFactsJson: "{}", sourceFactsHash: "h",
+    paymentReference: "0x00000000000000bb",
+  });
+  store.close();
+  const resolve = (args: string[], env: Record<string, string>) =>
+    spawnSync(process.execPath, ["--experimental-strip-types", "scripts/resolve.ts", ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+
+  const status = resolve(["--status"], { REQKEEPER_DB: url });
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /r-cli/);
+
+  const onTheLine = resolve([`--db=${url}`, "--status"], {});
+  assert.equal(onTheLine.status, 1);
+  assert.match(onTheLine.stderr, /REQKEEPER_DB variable/);
 });
 
 const obligation = (obligationId: string, requestId: string) => ({

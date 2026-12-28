@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { DEFAULT_RPC, findPaymentByReference, type PaymentExpectation } from "../src/chain.ts";
 import { describeStandingPolicy, loadStandingPolicy } from "../src/standing-policy.ts";
 import { Store } from "../src/store.ts";
+import { URL_ON_COMMAND_LINE, isPostgres, openStore } from "../src/pg-store.ts";
 import { watchPass, type WatchInvoice, type WatchRow } from "../src/watch.ts";
 
 function loadDotEnv(): void {
@@ -63,7 +64,12 @@ const args = new Map<string, string>();
 }
 
 const once = args.has("once");
-const dbPath = args.get("db") ?? ".data/live.sqlite";
+const dbPath = args.get("db") ?? process.env.REQKEEPER_DB ?? ".data/live.sqlite";
+const postgres = isPostgres(dbPath);
+if (postgres && args.has("db")) {
+  console.error(`\n${URL_ON_COMMAND_LINE}\n`);
+  process.exit(1);
+}
 const intervalMs = Math.max(1, Number(args.get("interval") ?? 60)) * 1000;
 const rpcUrl = process.env.SEPOLIA_RPC ?? DEFAULT_RPC;
 
@@ -81,13 +87,14 @@ const invoices = (
 // re-propose everything on every pass and, worse, hand a human an approval command for a
 // plan that some other database's guards know nothing about.
 if (!existsSync(".data")) mkdirSync(".data");
-const store = new Store(dbPath);
+const store = postgres ? openStore(dbPath) : new Store(dbPath);
 const standing = loadStandingPolicy();
 
 const deps = {
   store,
   standing,
-  dbPath,
+  // The printed approve command names a file with --db. For PostgreSQL it reads REQKEEPER_DB.
+  dbPath: postgres ? undefined : dbPath,
   // `expect` is forwarded, so a log that carries the reference but pays another token, payee,
   // amount or fee is skipped by the scan rather than returned as this invoice's payment.
   // The anchor reaches the scan. Without it `truncated` is true on every pass and the watcher can
@@ -159,7 +166,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 console.log(`\nwatching ${invoices.length} Request invoices from ${INVOICES}`);
-console.log(`store    : ${dbPath}`);
+console.log(`store    : ${postgres ? "PostgreSQL (REQKEEPER_DB)" : dbPath}`);
 console.log(`rpc      : ${rpcUrl}`);
 console.log(`policy   : ${describeStandingPolicy(standing)}`);
 console.log(once ? "mode     : single pass" : `mode     : every ${intervalMs / 1000}s, Ctrl-C to stop`);

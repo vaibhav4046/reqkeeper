@@ -21,6 +21,7 @@ import { DEFAULT_RPC, findPaymentByReference, readReceipt, rpcCall, type Payment
 import { obligationId } from "../src/identity.ts";
 import { NAMESPACE } from "../src/plan.ts";
 import { Store } from "../src/store.ts";
+import { URL_ON_COMMAND_LINE, isPostgres, openStore } from "../src/pg-store.ts";
 import { drainUntilQuiet } from "../src/worker.ts";
 import { excludeByNonce, operatorReleaseDecision, payerAddress, payerIsDedicated } from "../src/exclusion.ts";
 import { readPayerNonce } from "../src/chain.ts";
@@ -70,11 +71,16 @@ const args = new Map<string, string>();
   }
 }
 
-const dbPath = args.get("db") ?? ".data/live.sqlite";
+const dbPath = args.get("db") ?? process.env.REQKEEPER_DB ?? ".data/live.sqlite";
+const postgres = isPostgres(dbPath);
+if (postgres && args.has("db")) {
+  console.error(`\n${URL_ON_COMMAND_LINE}\n`);
+  process.exit(1);
+}
 const passes = Number(args.get("passes") ?? 5);
 const rpcUrl = process.env.SEPOLIA_RPC ?? DEFAULT_RPC;
 
-if (!existsSync(dbPath)) {
+if (!postgres && !existsSync(dbPath)) {
   console.error(`\nno settlement database at ${dbPath}. Nothing has been settled from here.\n`);
   process.exit(1);
 }
@@ -99,7 +105,7 @@ if (!existsSync(dbPath)) {
  */
 const receipt = (hash: string): Promise<Receipt> => readReceipt(rpcUrl, hash);
 
-const store = new Store(dbPath);
+const store = postgres ? openStore(dbPath) : new Store(dbPath);
 
 /**
  * Request's own view, read from the fee proxy's event log rather than an API.

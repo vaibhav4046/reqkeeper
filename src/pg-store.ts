@@ -235,7 +235,16 @@ export function openPostgres(url: string): SqlDb {
   };
 }
 
+export const isPostgres = (target: string): boolean => /^postgres(ql)?:\/\//.test(target);
+
 /** A `postgres://` URL opens PostgreSQL. Anything else is a SQLite path, as before. */
 export function openStore(target: string): Store {
-  return new Store(/^postgres(ql)?:\/\//.test(target) ? openPostgres(target) : target);
+  return new Store(isPostgres(target) ? openPostgres(target) : target);
 }
+
+/**
+ * A PostgreSQL address holds a password. So a command takes it from `REQKEEPER_DB` only: on a
+ * command line it would show in the process list, in shell history and in the commands printed here.
+ */
+export const URL_ON_COMMAND_LINE =
+  "Give a PostgreSQL address in the REQKEEPER_DB variable, not in --db: it holds a password.";

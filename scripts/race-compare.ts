@@ -90,7 +90,9 @@ async function until<T>(what: string, probe: () => Promise<T | undefined>, ms = 
 
 async function service(port: number, env: Record<string, string>): Promise<ChildProcess> {
   const child = spawn(JAVA, ["-Xmx192m", "-jar", JAR], {
-    env: { ...process.env, ...DB_ENV, PORT: String(port), RK_DB_POOL: "5", ...env },
+    env: { ...process.env, ...DB_ENV, PORT: String(port), RK_RATE_LIMIT: "0",
+      RK_API_TOKEN: "",
+      RK_DB_POOL: "5", ...env },
     stdio: "ignore",
   });
   running.add(child);

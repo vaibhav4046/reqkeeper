@@ -26,6 +26,9 @@ services:
       RK_DB_URL: jdbc:postgresql://db:5432/reserve_once
       RK_COMMAND_URL: http://battery:8210/commands
       RK_JOURNAL_URL: http://battery:8210/journal
+      # Empty means no token. With one, every change needs "Authorization: Bearer <token>".
+      RK_API_TOKEN: ${RK_API_TOKEN:-}
+      RK_RATE_LIMIT: ${RK_RATE_LIMIT:-20}
     ports:
       # Loopback only: the service has no login of its own.
       - "127.0.0.1:8200:8200"
@@ -51,6 +54,7 @@ services:
     environment:
       RK_BATTERY_BIND: 0.0.0.0
       RK_SERVICE_URL: http://app:8200
+      RK_API_TOKEN: ${RK_API_TOKEN:-}
     depends_on:
       app:
         condition: service_healthy

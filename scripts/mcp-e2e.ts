@@ -259,6 +259,19 @@ try {
   check(after.broadcasts === before, "ten more settle calls pay nothing", `${after.broadcasts - before} extra broadcast(s)`);
   check(after.posts === 1, "and nine of them never reached the provider at all", `${after.posts} post(s) total`);
 
+  // ---- 8. look again -------------------------------------------------------
+  // The settled payment is read from the chain once more, by the command an operator runs.
+  // Not spawnSync: this process is the chain it reads, and a blocked chain answers nobody.
+  const again = await new Promise<{ status: number | null; stdout: string }>((resolve) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", "scripts/recheck.ts"], {
+      env: { ...process.env, NODE_NO_WARNINGS: "1", REQKEEPER_DB: dbPath, SEPOLIA_RPC: fx.rpcUrl, REQKEEPER_RPC_ENDPOINTS: `${fx.rpcUrl},${fx.rpcUrlAlt}` },
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.on("close", (status) => resolve({ status, stdout }));
+  });
+  check(again.status === 0 && /1 hold, 0 gone/.test(again.stdout), "recheck reads the settled payment again and it holds", again.stdout.trim().split("\n").pop() ?? "");
+
   // ---- stdout discipline ---------------------------------------------------
   check(server.garbage.length === 0, "stdout carried only protocol messages", server.garbage[0] ?? "clean");
 } catch (e) {

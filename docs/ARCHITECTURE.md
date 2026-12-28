@@ -1,13 +1,13 @@
 # Architecture
 
 A map into `src/`, aimed at the two files that are too long to read cold: `src/store.ts`
-(1453 lines) and `src/settle.ts` (1159 lines). It says where things are and why they are
+and `src/settle.ts`. It says where things are and why they are
 shaped that way. It does not repeat the code, which carries its own reasoning in comments that
 are usually more specific than anything here.
 
-Line numbers are against the commit this file was last regenerated at; run `git log -1 --format=%h -- docs/ARCHITECTURE.md` for it, and treat any citation that does not land on the named symbol as stale rather than as the code having moved. `src/settle.ts` is easiest to
-navigate by its numbered protocol sections (`// --- 0.` through `// --- 10.`), which are stable
-even when line numbers move.
+This map names files and symbols, not line numbers: numbers kept by hand go stale with each
+change. `src/settle.ts` is easiest to navigate by its numbered protocol sections (`// --- 0.`
+through `// --- 10.`).
 
 ## The seam
 
@@ -50,11 +50,11 @@ calldata with no nonce. And it cannot live on KeeperHub's side, because their ca
 does not know about invoices. It has to live on the payer's execution side, keyed on the
 invoice. `README.md` has the long version of this argument.
 
-## Identity: `src/identity.ts` (167 lines)
+## Identity: `src/identity.ts`
 
 Four hashes, all SHA-256 over a domain-separated preimage, all derived from persisted state.
 
-| | Derivation | Line |
+| | Derivation | Defined in |
 |---|---|---|
 | `obligationId` | `sha256("reqkeeper.obligation.v1:" + len(ns) + ns + len(id) + id)` | `src/identity.ts#obligationId` |
 | `planHash` | `sha256("reqkeeper.plan.v1:" + canonicalJson(planBody))` | `src/identity.ts#planHash` |
@@ -85,7 +85,7 @@ Two details that look like fussiness and are not:
 the plan hash addresses the effect rather than one spelling of it. The calldata gate is
 unaffected: it still runs byte identity against `p.steps` exactly as given.
 
-## The state machine: `src/machine.ts` (263 lines)
+## The state machine: `src/machine.ts`
 
 25 states in one table (`src/machine.ts#State`), 11 on the happy path and 14 refusals and faults.
 One module owns every legal transition, so an impossible move is a `TransitionError` and an
@@ -150,21 +150,21 @@ produce that order:
 2. Nothing may reach the provider without a durable attempt row already behind it, so a crash
    mid-send is recoverable by observation rather than by paying again.
 
-| § | Line | What | Why here and not elsewhere |
-|---|---|---|---|
-| 0 | 374 | reference index + `OBLIGATION_ID_MISMATCH` | The request id is caller-supplied free text. The reference is derived here from the invoice's own salt and payment address, by the same rule Request's calculator uses, and it is what the chain actually carries — so it is the identity that binds. The id check costs one hash and stops a caller describing two debts at once. |
-| 0b | 413 | re-entry guard | Without it the pipeline re-runs on a settled obligation and `setState` drags it back to `PAYMENT_PREFLIGHT` before later guards refuse. Money stays safe; the recorded state regresses and the agent surface reports a finished payment as pre-dispatch. |
-| 1 | 444 | policy | First, because it is the cheapest thing that can say no. |
-| 1b | 458 | calldata vs facts | The only place both halves are in scope. Policy clears an *invoice*; the provider is handed *bytes*. The gate at the provider proves the bytes decode to an allowlisted call and has no idea what this invoice says. |
-| 2 | 481 | immutable plan | The plan is content-addressed here so the approval can be bound to it. |
-| 3 | 504 | reservation | Exclusive ownership, before a human is asked. |
-| 4 | 519 | human authority | A prior `REJECTED` for this plan hash is consulted before a new decision is taken, so an agent cannot turn a no into a yes by attrition. Quorum counts *distinct* approvers of this plan hash. |
-| 5 | 587 | re-check at the dispatch boundary | Plan TTL and `sourceFactsHash`. Facts can move between approval and dispatch. |
-| 6 | 603 | simulate | Explicitly **not** a safety boundary. A dry run that returns a hash is treated as a real send. |
-| 7 | 700 | commit the attempt | Before anything is sent. This is the local authority boundary. |
-| 8 | 712 | send | Guarded by the compare-and-set below. |
-| 9 | 809 | independent chain evidence | Receipt, then the receipt's *own* logs. |
-| 10 | 873 | reconcile with Request | Even a good receipt is not settlement. |
+| § | What | Why here and not elsewhere |
+|---|---|---|
+| 0 | reference index + `OBLIGATION_ID_MISMATCH` | The request id is caller-supplied free text. The reference is derived here from the invoice's own salt and payment address, by the same rule Request's calculator uses, and it is what the chain actually carries — so it is the identity that binds. The id check costs one hash and stops a caller describing two debts at once. |
+| 0b | re-entry guard | Without it the pipeline re-runs on a settled obligation and `setState` drags it back to `PAYMENT_PREFLIGHT` before later guards refuse. Money stays safe; the recorded state regresses and the agent surface reports a finished payment as pre-dispatch. |
+| 1 | policy | First, because it is the cheapest thing that can say no. |
+| 1b | calldata vs facts | The only place both halves are in scope. Policy clears an *invoice*; the provider is handed *bytes*. The gate at the provider proves the bytes decode to an allowlisted call and has no idea what this invoice says. |
+| 2 | immutable plan | The plan is content-addressed here so the approval can be bound to it. |
+| 3 | reservation | Exclusive ownership, before a human is asked. |
+| 4 | human authority | A prior `REJECTED` for this plan hash is consulted before a new decision is taken, so an agent cannot turn a no into a yes by attrition. Quorum counts *distinct* approvers of this plan hash. |
+| 5 | re-check at the dispatch boundary | Plan TTL and `sourceFactsHash`. Facts can move between approval and dispatch. |
+| 6 | simulate | Explicitly **not** a safety boundary. A dry run that returns a hash is treated as a real send. |
+| 7 | commit the attempt | Before anything is sent. This is the local authority boundary. |
+| 8 | send | Guarded by the compare-and-set below. |
+| 9 | independent chain evidence | Receipt, then the receipt's *own* logs. |
+| 10 | reconcile with Request | Even a good receipt is not settlement. |
 
 Move any of these and you get a specific, known bug back. Section 1b before 1 and a plan whose
 bytes were never checked against a cleared invoice; 7 after 8 and a crash mid-send leaves no
@@ -266,7 +266,7 @@ is the difference between "trust me" and "check it".
 
 | | REST | MCP |
 |---|---|---|
-| File | `src/keeperhub.ts` (324 lines) | `src/keeperhub-mcp.ts` (372 lines) |
+| File | `src/keeperhub.ts` | `src/keeperhub-mcp.ts` |
 | Surface | `POST /api/execute/contract-call` | `execute_contract_call` / `get_direct_execution_status` at `app.keeperhub.com/mcp` |
 | Selected by | default | `KEEPERHUB_TRANSPORT=mcp` |
 
@@ -326,7 +326,7 @@ they cannot verify is KeeperHub's own re-encoding, because the request that woul
 the one that spends the money. That is exactly why `receipt()` reads the chain.
 `npm run verify:seam` is the standalone proof of the same claim.
 
-## Reconciliation: `src/chain.ts` (930 lines) and `src/worker.ts` (535 lines)
+## Reconciliation: `src/chain.ts` and `src/worker.ts`
 
 Settlement is decided by two independent chain reads that must agree, plus a depth gate.
 
@@ -369,12 +369,12 @@ reorged away.
 write path at all, which is what makes it safe to run on a timer: the worst a bug in it can do
 is fail to advance a state, never pay twice. Four job kinds:
 
-| Job | Line | Question it answers |
-|---|---|---|
-| `OBSERVE_PREFLIGHT` | 191 | Did a simulation that never came back actually execute? |
-| `DISPATCH_STEP` | 238 | The attempt was sent and no outcome was ever written. Did the money move? |
-| `OBSERVE_EXECUTION` | 269 | What does the receipt say? |
-| `RECONCILE_SOURCE` | 331 | Does Request's evidence agree, about *this* transaction? |
+| Job | Question it answers |
+|---|---|
+| `OBSERVE_PREFLIGHT` | Did a simulation that never came back actually execute? |
+| `DISPATCH_STEP` | The attempt was sent and no outcome was ever written. Did the money move? |
+| `OBSERVE_EXECUTION` | What does the receipt say? |
+| `RECONCILE_SOURCE` | Does Request's evidence agree, about *this* transaction? |
 
 `RECONCILE_SOURCE` re-reads the chain rather than trusting the earlier pass, because between
 the send and this job the transaction can have been reorged out or found reverted, and a source
@@ -434,4 +434,4 @@ flow, and that check is the reason the tool takes the invoice as arguments rathe
 - Why a second run refuses: `src/settle.ts#receiptDisagreesWithPayment` (re-entry), then `src/store.ts#reserveObligation` (`markSent`).
 - What "settled" means: `src/settle.ts#settleOrRefuse`, then `src/chain.ts#PaymentSighting` (`matchPaymentLog`).
 - Why an uncertain outcome never retries: `src/settle.ts#settleOrRefuse`, then `src/worker.ts#resolveJob`.
-- What can never be dispatched: `src/calldata-gate.ts`, 126 lines, worth reading whole.
+- What can never be dispatched: `src/calldata-gate.ts`, worth reading whole.
