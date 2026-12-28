@@ -344,3 +344,10 @@ No apply.
 
 `npm run verify:all` reported `18 ok · 0 failed · 7 blocked` on that branch and on `main`: the public
 Sepolia endpoints did not answer the chain reads from that machine.
+
+### Java dependency advisories (28 December 2026)
+
+`./gradlew dependencies --configuration runtimeClasspath` resolved 138 packages. A batch query to
+the OSV database returned no known advisory for any of them. The same database returns 8 for
+`log4j-core 2.14.1`, so an empty answer is not a broken query. This covers the runtime libraries,
+not build plugins or the container base images.
