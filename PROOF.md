@@ -41,7 +41,27 @@ export REQKEEPER_PG_URL=postgres://postgres@127.0.0.1:5534/reqkeeper
   7 payments across 9 crashes; no obligation was paid more than 1 time(s).
 ```
 
-`npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0`.
+`npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0` at
+`cd1f7f6`. After the fix below: `tests 728, pass 728, fail 0`, three times in a row.
+
+### A race that CI found in the PostgreSQL connection
+
+[CI run of `671b798`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52199005113):
+`726 pass, 1 fail`, with `this PostgreSQL connection is closed`. The commit did not touch that code.
+It was not run again to make it green. The cause:
+
+1. The worker thread sets a flag, then calls `Atomics.notify`.
+2. The caller can see the flag, go on, and start to wait for its next answer.
+3. The notify of step 1 arrives late and ends that wait. There is no answer yet.
+4. The connection was abandoned as "PostgreSQL did not answer".
+
+On this machine 600,000 plain calls did not show it. With a 0.3 ms pause between the flag and the
+notify (a scratch copy, not committed), `7 of 40 connections abandoned`. With the fix and the same
+pause, `0 of 40`. The test `a late wake from the call before is not taken for the answer` sends the
+late notify on purpose. It failed before the fix and passes after it.
+
+The effect was safe for money, because nothing retries a lost statement. But it stopped work with a
+false error, and the `ROLLBACK` after it hid the first message.
 
 ### The retry benchmark
 

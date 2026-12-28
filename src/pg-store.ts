@@ -104,6 +104,23 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE TABLE IF NOT EXISTS audit_head (id BIGINT PRIMARY KEY CHECK (id = 1), row_hash TEXT NOT NULL, rows BIGINT NOT NULL);
 `;
 
+/**
+ * Blocks until the worker sets the flag, or the limit passes.
+ *
+ * A wake is not an answer. The worker sets the flag and then notifies. This thread can see the flag,
+ * go on, and already wait for its NEXT answer when that notify arrives. So the flag is read again
+ * after each wake. With one wait and no loop, the connection was abandoned as "did not answer".
+ */
+export function waitForAnswer(signal: Int32Array, limitMs: number): boolean {
+  const deadline = Date.now() + limitMs;
+  while (Atomics.load(signal, 0) === 0) {
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    Atomics.wait(signal, 0, 0, left);
+  }
+  return true;
+}
+
 /** SQLite spellings the store uses, in PostgreSQL. Exported for its test. */
 export function toPostgres(sql: string): string {
   let n = 0;
@@ -144,7 +161,7 @@ export function openPostgres(url: string): SqlDb {
     if (broken) throw new Error("this PostgreSQL connection is closed");
     Atomics.store(signal, 0, 0);
     port1.postMessage(message);
-    Atomics.wait(signal, 0, 0, ANSWER_LIMIT_MS);
+    waitForAnswer(signal, ANSWER_LIMIT_MS);
     const reply = receiveMessageOnPort(port1)?.message as Reply | undefined;
     if (!reply) {
       // Whether the statement ran is unknown, which is why nothing retries it here.
@@ -190,6 +207,8 @@ export function openPostgres(url: string): SqlDb {
       }
       if (/^(COMMIT|ROLLBACK)\b/i.test(verb)) {
         inTransaction = false;
+        // An abandoned connection rolls back on the server. To throw here would hide the first error.
+        if (broken && /^ROLLBACK/i.test(verb)) return;
         const reply = call({ sql: verb, params: [] });
         // COMMIT on a failed transaction answers ROLLBACK and raises nothing.
         if (/^COMMIT/i.test(verb) && reply.command === "ROLLBACK") {

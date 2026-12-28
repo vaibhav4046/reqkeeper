@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 
-import { openPostgres, openStore, toPostgres } from "../../src/pg-store.ts";
+import { openPostgres, openStore, toPostgres, waitForAnswer } from "../../src/pg-store.ts";
 import { Store } from "../../src/store.ts";
 
 const URL_ = process.env.REQKEEPER_PG_URL;
@@ -16,6 +17,21 @@ test("the SQLite spellings the store uses are translated", () => {
     'SELECT row_version AS "rowVersion" FROM t WHERE a = $1 AND b = $2',
   );
   assert.equal(toPostgres("INSERT OR IGNORE INTO t VALUES (?)"), "INSERT INTO t VALUES ($1) ON CONFLICT DO NOTHING");
+});
+
+test("a late wake from the call before is not taken for the answer", () => {
+  // The worker thread sets the flag and then wakes the caller. The caller can see the flag, go on,
+  // and start to wait for its NEXT answer before that wake arrives. The connection was then
+  // abandoned at once, as if PostgreSQL had not answered. Here the late wake is sent on purpose.
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(
+    `const { workerData: signal } = require("node:worker_threads");
+     setTimeout(() => Atomics.notify(signal, 0), 300);
+     setTimeout(() => { Atomics.store(signal, 0, 1); Atomics.notify(signal, 0); }, 600);`,
+    { eval: true, workerData: signal },
+  );
+  worker.unref();
+  assert.equal(waitForAnswer(signal, 10_000), true, "it returned before the answer was there");
 });
 
 const obligation = (obligationId: string, requestId: string) => ({

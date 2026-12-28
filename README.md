@@ -208,7 +208,7 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 | `npm run bench` | 12 of 12 failure scenarios; 0 of 600 commands ran twice |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
 | `npm test` | 739 of 739 pass |
-| `npm run test:pg` | 727 of 727 pass on PostgreSQL |
+| `npm run test:pg` | 728 of 728 pass on PostgreSQL |
 | `cd reserve-once && ./gradlew test` | 17 of 17 pass |
 | `cd dashboard && npm run axe` | 12 dashboard screens, 0 problems |
 | `cd dashboard && npm run axe:console` | 44 console screens, 0 problems |
@@ -240,6 +240,9 @@ reader. It ran in Chromium only.
 
 - **One TypeScript store, two databases.** A second copy of the store would drift. `src/pg-store.ts`
   gives the same class a synchronous PostgreSQL connection.
+- **A wake is not an answer.** That connection waits on a flag from a worker thread. CI found that a
+  late wake from the call before could end the wait with no answer. The wait now reads the flag
+  again after each wake. [`PROOF.md`](PROOF.md) shows how it was reproduced.
 - **Java uses no transaction and no lock.** Each write is one statement that names the state it
   expects. The send claim is committed before the send.
 - **No Redis.** The claim must survive a restart and must never expire. A Redis lock expires, and a

@@ -110,6 +110,16 @@ the slow calls, and a retrying agent meets them.
 
 **Five.** Most days the bus takes 5 minutes. One day it takes 20. Plan for that day too.
 
+## 14. A wake is not an answer
+
+**Engineer.** A thread that sleeps on a flag must check the flag again after it wakes, in a loop. A
+notify can be late, and belong to the call before. This project had one `Atomics.wait` with no loop.
+CI found it once in many runs. A short pause in the right place made it happen each time, which is
+how to prove a race. Then the fix and a test.
+
+**Five.** You wait for the pizza and the doorbell rings. Open the door and look. It can be the
+neighbour.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica
