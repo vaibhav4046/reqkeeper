@@ -62,6 +62,37 @@ key `(battery_id, taken_at)` stores it once. The buffer is in memory and holds a
 
 **Five.** You tell Mum again until she says "I heard". She writes it down only one time.
 
+## 8. "Started" is not "ready"
+
+**Engineer.** `docker compose up --wait` waits for a health check. A service with no health check
+counts as ready when its process starts. The demo script then called a port that did not listen yet,
+and each call failed. The fix is a health check that asks the service a real question.
+
+**Five.** The shop turned its sign to "open" while the door was still locked.
+
+## 9. "I do not know" is not "there is none"
+
+**Engineer.** A screen with no data has four states: loading, empty, not available, and full. The
+dashboard showed "No readings yet" when the service was down. Keep "empty" and "not available"
+apart, and test each one by faking the reply.
+
+**Five.** You cannot open the fridge. Do not say that the fridge is empty.
+
+## 10. A robot checks the page, but only the screens you show it
+
+**Engineer.** axe reads the page as it is at one moment. A hidden view, an error state or a 320 px
+phone width needs its own run. axe also did not find cards that only a mouse could open: they were
+plain `div`s. The script now uses the keyboard and checks where the focus goes.
+
+**Five.** A teacher can only mark the pages that you hand in.
+
+## 11. Built files must be built
+
+**Engineer.** `web/index.html` is generated from `tools/web/template.html`. A commit changed the
+template only. CI builds again and compares with `git diff --exit-code`, so it failed.
+
+**Five.** You changed the recipe. You did not bake the new cake.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica

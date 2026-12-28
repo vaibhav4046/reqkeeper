@@ -5,6 +5,23 @@
 Agents can retry code. They must never retry money. ReqKeeper lets an agent retry a Request
 invoice without paying it twice.
 
+## Start here
+
+**The problem.** A program sends a payment, or a command to a battery. No answer comes back. Did it
+happen? If the program sends again, it can happen twice.
+
+**One command.** It needs Docker. It starts the reserve-once service, PostgreSQL and a **SIMULATED**
+battery. Then open <http://127.0.0.1:8200>.
+
+```bash
+docker compose up --build
+```
+
+The payment evidence has its own page. It is one static file: open `web/index.html`. The deployed
+copy at <https://reqkeeper.vercel.app> is built from `main`.
+
+![The console: the proof view, built from the evidence files](docs/img/console.png)
+
 ## 1 invoice. 50 workers. 1 payment.
 
 ```
@@ -121,9 +138,43 @@ The command also kills the Java service with a command in flight:
 | after the battery ran it | `SENDING` | `SUCCEEDED` | 1 |
 | before the battery ran it | `SENDING` | `NOT_EXECUTED` | 0 |
 
+### Results, and the command that prints each one
+
+Linux cloud container, 28 December 2026. The same commands run in CI. Older numbers from a Windows
+laptop are in [`PROOF.md`](PROOF.md), with that label.
+
+| Command | Result |
+|---|---|
+| `npm run race:compare` | 3 implementations, 50 callers each: 1 post, 1 run, 0 duplicates. 2 kills: no command ran twice |
+| `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
+| `npm test` | 739 of 739 pass |
+| `npm run test:pg` | 727 of 727 pass on PostgreSQL |
+| `cd reserve-once && ./gradlew test` | 17 of 17 pass |
+| `cd dashboard && npm run axe` | 12 dashboard screens, 0 problems |
+| `cd dashboard && npm run axe:console` | 44 console screens, 0 problems |
+
+`race:compare` needs the Java jar and a PostgreSQL URL, as shown above.
+
 `npm run crash -- --store postgres` runs the nine TypeScript kill points on PostgreSQL.
-`npm run test:pg` runs the existing suite on PostgreSQL. 16 tests are SQLite-only and are not run
+`npm run test:pg` runs the existing suite on PostgreSQL. Sixteen tests are SQLite-only and are not run
 there. `scripts/test-pg.mjs` names each one and says why.
+
+### Accessibility
+
+Both web interfaces are checked with axe (WCAG 2.2 A and AA) at 1280 px and 320 px. The check also
+fails on sideways scroll, on text under 11 px, and, on the console, when the keyboard loses its
+place. It covers the loading, empty, error, sending and no-reply states of the dashboard. It covers
+each view of the console, its click states, motion on and paused, and no JavaScript.
+
+```bash
+docker compose up -d --build --wait
+cd dashboard && npm install && npx playwright install chromium
+npm run axe
+npm run axe:console
+```
+
+A passing check is not proof that each person can use the page. No person tested it with a screen
+reader. It ran in Chromium only.
 
 ### Design decisions
 
@@ -136,6 +187,10 @@ there. `scripts/test-pg.mjs` names each one and says why.
 - **No Kafka.** One simulated battery sends one reading each two seconds. The sender buffers and
   retries, and the primary key stores each reading once.
 - **No port of approval, policy or the hash-chained audit log.** Those belong to payments.
+- **"Not available" is not "none".** With the service down, the dashboard does not say that there
+  are no commands. It cannot know that.
+- **The console types no result by hand.** Its result tabs are built from `docs/evidence/` and from
+  the test run that built the page. It has a "Pause motion" button.
 
 ### Limits of this part
 
@@ -146,6 +201,7 @@ there. `scripts/test-pg.mjs` names each one and says why.
 - The proof of `NOT_EXECUTED` assumes that the device enforces `validUntil` and that its clock does
   not go back.
 - The Java race is two JVMs on one machine, with a fixture. It is not a load test.
+- The console loads two fonts from Google Fonts. Without them it uses a system monospace font.
 - Terraform for Cloud Run is in [`infra/`](infra/README.md). It was validated and never applied.
 
 ## When you should not use this
@@ -191,7 +247,9 @@ states in the artifact why it cannot come from the rows: two are the `-1` sentin
 that do not exist when no fixture ran, and three are recounted from the chain rather than from
 what a worker reported. Delete one of those reasons and `verify:all` exits 1.
 
-Last run: **25 ok · 0 failed · 0 blocked**, including — checked against the chain with no credentials — a
+The committed record ([`docs/evidence/verify.json`](docs/evidence/verify.json), 16 September 2026)
+is **25 ok · 0 failed · 0 blocked**. A later run is blocked when a public Sepolia endpoint does not
+answer. The record includes — checked against the chain with no credentials — a
 successful receipt for `0xb90a0771…` at block 11,665,983, the ERC20FeeProxy event inside that
 receipt's own logs, that same payment found again by its reference through the event query
 Request's own detection uses, and **47 of 47** recorded payment references re-deriving from

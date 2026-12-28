@@ -1,7 +1,7 @@
 # Two-minute demo (SIMULATED battery)
 
-Git Bash, from the repository root. Docker must run. Start the containers before the demo, because
-the first build downloads Gradle and the libraries.
+A bash shell (on Windows, Git Bash), from the repository root. Docker must run. Start the containers
+before the demo, because the first build downloads Gradle and the libraries.
 
 ## 0. Start
 
@@ -11,7 +11,8 @@ send() { curl -s -w "  [HTTP %{http_code}]\n" http://127.0.0.1:8200/api/commands
 ID=demo-$RANDOM
 ```
 
-Open http://127.0.0.1:8200. Say: "The data is simulated."
+`--wait` returns when the service answers. Open http://127.0.0.1:8200. Say: "The data is
+simulated." The command table fills while you do the steps.
 
 ## 1. One command, sent twice, runs once (30 s)
 
@@ -45,7 +46,8 @@ the command did not run. So the service does not send it again. A person decides
 
 ## 4. Kill the service mid-send (30 s)
 
-`npm run race:compare` shows this. It takes some minutes, so show the table in `PROOF.md`.
+`npm run race:compare` shows this. It took 90 seconds in the cloud container, so show its table in
+`PROOF.md`. Say: "The restarted service does not send again. It reads the battery's journal."
 
 ## Stop
 

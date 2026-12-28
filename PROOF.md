@@ -1,19 +1,115 @@
 # Proof
 
-Each block is real output. Date: 27 December 2026. Machine: Windows 11, Node 24.22.3, JDK 21.0.13,
-PostgreSQL 16 in Docker. The battery is simulated. Nothing was pushed, and CI did not run on this
-branch.
+Each block is real output. There are two sets, from two machines. The battery is simulated.
 
-Set for the PostgreSQL commands:
+## 28 December 2026, Linux cloud container
+
+Node 24.24.0, JDK 21.0.13, PostgreSQL 16 in Docker (trust authentication, loopback only).
 
 ```bash
-docker run -d --name rk-pg --memory 700m -e POSTGRES_PASSWORD=<local-password> -e POSTGRES_DB=reqkeeper \
+docker run -d --name rk-pg --memory 700m -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=reqkeeper \
   -p 127.0.0.1:5534:5432 postgres:16-alpine -c max_connections=300
-export REQKEEPER_PG_URL=postgres://postgres:<local-password>@127.0.0.1:5534/reqkeeper
-export RK_DB_PASSWORD=<local-password>      # for ./gradlew test
+docker exec rk-pg psql -U postgres -c "CREATE DATABASE reserve_once"
+export REQKEEPER_PG_URL=postgres://postgres@127.0.0.1:5534/reqkeeper
 ```
 
-## The same race in three implementations, and two kills
+### The same race in three implementations, and two kills
+
+`cd reserve-once && ./gradlew test bootJar && cd .. && npm run race:compare` at `cd1f7f6`
+
+```
+  one command, 50 concurrent callers, then all of them again after a restart
+  implementation           callers               posts  deduped  executed  duplicates  2nd wave
+  TypeScript + SQLite      50 processes              1        0         1           0         0
+  TypeScript + PostgreSQL  50 processes              1        0         1           0         0
+  Java + PostgreSQL        50 requests, 2 JVMs       1        0         1           0         0
+  Java service killed with a command in flight (SIMULATED battery)
+  killed after the battery ran it    restart: SENDING  final: SUCCEEDED     times run: 1
+  killed before the battery ran it   restart: SENDING  final: NOT_EXECUTED  times run: 0
+  PASS: no command ran twice.
+```
+
+`./gradlew test`: 17 tests, all `PASSED`, `BUILD SUCCESSFUL`.
+
+### Kill points and the existing suite
+
+`npm run crash -- --store postgres`
+
+```
+  9 crash points. 1 obligation each. 0 duplicate payments.
+  7 of 9 converged to SETTLED; 2 stayed open for reconciliation and a human.
+  7 payments across 9 crashes; no obligation was paid more than 1 time(s).
+```
+
+`npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0`.
+
+### Accessibility, both web interfaces
+
+`cd dashboard && npm run axe` against `docker compose up`, then `npm run axe:console`
+
+```
+axe: 12 screens checked, 0 problems.
+axe: 44 console screens checked, 0 problems.
+```
+
+Before this pass, the CI run of `9f783c8` printed `axe: 22 console screens checked, 51 problems.`
+That page had not been built again after the last template change. After the build, 20 problems
+stayed. The check now covers more states.
+
+Reading the code and the screenshots found faults that axe did not report: six cards that
+only a mouse could open, buttons with no key handler, and lost focus after a run. The script now
+tests these with the keyboard.
+
+### One command from a clean clone, and the demo
+
+A fresh clone of `cd1f7f6`, then `docker compose up -d --build --wait`: exit 0, the service answered
+HTTP 200. The build used cached layers, so its time says nothing about a first build.
+
+This container reaches the internet through a proxy. The build here used one more compose file,
+outside the repository, which adds the proxy certificate. CI runs the command with no such file.
+The Java library server answered HTTP 429 (too many requests) to some early builds. A retry passed.
+
+`DEMO.md` was followed once. The first try failed: all commands got no answer, because `--wait`
+returned before the service listened. After the health check was added (`cd1f7f6`):
+
+```
+1. two sends of one command   both SUCCEEDED, the same deviceRef          [HTTP 200]
+2. same id, other power       "already names a different command"         [HTTP 409]
+3. battery stopped            UNKNOWN; after restart and resolve: UNKNOWN [HTTP 200]
+```
+
+The commands took 6 seconds. The two minutes are for the talk. No person timed the talk.
+
+### CI
+
+[Run of `cd1f7f6`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52196531676):
+`postgres-and-java`, `dashboard` and `terraform` passed. `verify` failed at `agent surface end to
+end`:
+
+```
+FAIL  propose_payment stops at AWAITING_APPROVAL — ... Request gateway answered HTTP 522
+5 check(s) FAILED.
+```
+
+`sepolia.gateway.request.network` answered 522 from this container too. The step is not changed.
+The same step also fails on `main`. The steps before it passed: type check, 739 tests, refusal
+harness, build, "the built page must match the commit", race and crash. The step after it,
+`verify every public claim`, did not run.
+
+### Not clean, and not run
+
+- `npm run verify:all` in the clean clone: `18 ok · 0 failed · 7 blocked`. The public Sepolia reads
+  did not answer from this container.
+- Terraform was not run here (no `terraform` program). CI ran `fmt` and `validate`. No apply.
+- No cloud deployment. No credential. No money moved.
+- No test with a screen reader. No Firefox or Safari.
+
+## 27 December 2026, Windows laptop
+
+Windows 11, Node 24.22.3, JDK 21.0.13, PostgreSQL 16 in Docker, with a local password. These numbers
+were not repeated on that laptop after this date.
+
+### The same race in three implementations, and two kills
 
 `cd reserve-once && ./gradlew bootJar && cd .. && npm run race:compare` at `21dd90f`
 
@@ -30,7 +126,7 @@ export RK_DB_PASSWORD=<local-password>      # for ./gradlew test
   PASS: no command ran twice.
 ```
 
-## Nine kill points on PostgreSQL
+### Nine kill points on PostgreSQL
 
 `npm run crash -- --store postgres` at `21dd90f`
 
@@ -40,7 +136,7 @@ export RK_DB_PASSWORD=<local-password>      # for ./gradlew test
   7 payments across 9 crashes; no obligation was paid more than 1 time(s).
 ```
 
-## The existing suite, on SQLite and on PostgreSQL
+### The existing suite, on SQLite and on PostgreSQL
 
 `npm test` at `21dd90f` (baseline on `main` before the change: the same 739 of 739)
 
@@ -65,7 +161,7 @@ not run on PostgreSQL (1): gives a whole watcher pass 500 ms, less than it takes
 ℹ skipped 0
 ```
 
-## Java tests
+### Java tests
 
 `cd reserve-once && ./gradlew test` at `21dd90f`: 17 tests (15 and 2), 0 failures.
 
@@ -81,20 +177,12 @@ The sources were written before these tests, so each safety rule was then broken
 One fault was found later, test first: a long device id stopped the outcome write and then every
 resolver pass. The test failed (1 of 17), then passed.
 
-## Accessibility
-
-`cd dashboard && AXE_CHANNEL=chrome npm run axe` against `docker compose up`, at `21dd90f`
-
-```
-axe: 0 violations, 26 rules passed. Overflow at 320 px: 0 px. Page errors: 0.
-```
-
-## Terraform
+### Terraform
 
 `terraform fmt -check` and `terraform validate` in `infra/`: `Success! The configuration is valid.`
 No apply.
 
-## Not clean
+### Not clean
 
-`npm run verify:all` reports `18 ok · 0 failed · 7 blocked` on this branch **and on `main`**: the
-public Sepolia endpoints did not answer the chain reads from this machine.
+`npm run verify:all` reported `18 ok · 0 failed · 7 blocked` on that branch and on `main`: the public
+Sepolia endpoints did not answer the chain reads from that machine.
