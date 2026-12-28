@@ -20,12 +20,13 @@
  * result of an earlier run is not known. 3 not run, the id names a different command. 64 usage.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Writable } from "node:stream";
 
 const USAGE = "usage: once run <id> -- <command> [args...]\n       once list\n       once forget <id> --not-done";
 
@@ -76,6 +77,26 @@ const alive = (pid: number) => {
 /** The wrapper or the command it started still lives. A killed wrapper can leave its command running. */
 const running = (job: Job) => job.state === "RUNNING" && (alive(job.pid) || (job.child !== null && alive(job.child)));
 
+/**
+ * Starts the command behind a closed door, so that its process is written down before it can act.
+ * The shell waits for one line on file 3 and then becomes the command, with the same process id. If
+ * this process dies first, the shell reads the end of the file and the command never starts.
+ * Windows has no such shell: there the command starts at once, and a `once` killed in the few
+ * milliseconds before the write cannot know that its command still runs.
+ */
+const GATE = process.platform !== "win32";
+
+function start(command: string[]): ChildProcess {
+  if (!GATE) return spawn(command[0]!, command.slice(1), { stdio: "inherit" });
+  return spawn("/bin/sh", ["-c", 'read -r go <&3 || exit 125; exec 3<&-; exec "$@"', "once", ...command], { stdio: ["inherit", "inherit", "inherit", "pipe"] });
+}
+
+function letGo(child: ChildProcess): void {
+  const door = child.stdio[3] as Writable | null | undefined;
+  door?.on("error", () => {}); // the shell is gone; its exit is reported below
+  door?.end("go\n");
+}
+
 async function run(id: string, command: string[]): Promise<never> {
   const db = open();
   const fingerprint = createHash("sha256").update(JSON.stringify(command)).digest("hex");
@@ -93,8 +114,9 @@ async function run(id: string, command: string[]): Promise<never> {
     stop(2, `not run. The result of "${id}" is not known. Check what it did. If it did not happen: once forget ${id} --not-done`);
   }
 
-  const child = spawn(command[0]!, command.slice(1), { stdio: "inherit" });
+  const child = start(command);
   if (child.pid !== undefined) db.prepare("UPDATE jobs SET child = ? WHERE id = ?").run(child.pid, id);
+  letGo(child);
   // Ctrl-C and `kill` go on to the command, and its end is then recorded.
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => child.kill(signal));
   const ended = await new Promise<{ ending: string; done: boolean }>((resolve) => {

@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ONCE = fileURLToPath(new URL("once.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "once-"));
@@ -92,6 +92,24 @@ describe("once", () => {
     await new Promise((resolve) => setTimeout(resolve, 3500));
     assert.equal(once("forget", "i", "--not-done").status, 0);
     assert.equal(marks(file), 1);
+  });
+
+  test("a command cannot act before its process is written down, however slow the disk is", { skip: process.platform === "win32" && "Windows: the command starts at once, see once.ts" }, async () => {
+    // Makes the wrapper slow at exactly that write, as a loaded machine can be.
+    const slow = join(dir, "slow.mjs");
+    writeFileSync(slow, `import { DatabaseSync } from "node:sqlite";
+const prepare = DatabaseSync.prototype.prepare;
+DatabaseSync.prototype.prepare = function (sql) {
+  if (sql.startsWith("UPDATE jobs SET child")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+  return prepare.call(this, sql);
+};`);
+    const file = join(dir, "j");
+    const job = mark(file, `process.kill(process.ppid, "SIGKILL"); setTimeout(() => {}, 4000)`);
+    await new Promise((resolve) => spawn(process.execPath, ["--import", pathToFileURL(slow).href, ...args("run", "j", "--", ...job)], { env, stdio: "ignore" }).on("exit", resolve));
+    assert.equal(marks(file), 1);
+    assert.equal(once("forget", "j", "--not-done").status, 2, "the command still runs, so it cannot be forgotten");
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    assert.equal(once("forget", "j", "--not-done").status, 0);
   });
 
   test("a command that is not there is reported, and bad use prints the usage", () => {

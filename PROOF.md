@@ -389,3 +389,9 @@ A second AI reviewer attacked the gateway two times before release. It reproduce
 answer leak, a web page and proxy path to the control page, and a smuggled second request that could
 take another user's token. Each is fixed and has a test.
 
+
+A `verify` run on 2026-12-28 failed in `npm run test:once` (`0 !== 2`), and the same commit passed in
+the next run. The cause was a real race in `tools/once/once.ts`: the command could act before its
+process id was written down. A test now makes that write slow and reproduces the failure every time.
+The command now waits until the id is written (not on Windows). `npm run test:once`: pass 10, fail 0,
+eight times in a row on Linux.

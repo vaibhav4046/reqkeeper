@@ -97,9 +97,10 @@ npm run once -- list
 - A job that failed, or whose computer died, is **not known**. It is not run again until you check
   and say so: `npm run once -- forget rent-2027-01 --not-done`. A failed command can have acted.
 - One ledger file (`~/.once.db`, or `ONCE_DB`) protects the callers that share it, and no others.
-- `forget` refuses while the command itself still runs, even when its wrapper was killed.
+- `forget` refuses while the command itself still runs, even when its wrapper was killed. On Windows,
+  a wrapper killed in its first milliseconds cannot know this.
 
-`npm run test:once`: 9 of 9 pass, one of them with 20 callers at the same time.
+`npm run test:once`: 10 of 10 pass, one of them with 20 callers at the same time.
 
 ## Scores: an agent that retries, with and without this
 
@@ -292,7 +293,7 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 | `npm run eval:replay` | 40 recorded model runs, all as recorded |
 | `npm run verify:all` | 25 ok, 0 failed, 0 blocked, read from public Sepolia |
 | `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
-| `npm run test:once` | 9 of 9 pass |
+| `npm run test:once` | 10 of 10 pass |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
 | `npm test` | 742 of 742 pass |
 | `npm run test:pg` | 732 of 732 pass on PostgreSQL |
