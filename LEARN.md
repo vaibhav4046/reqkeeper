@@ -161,6 +161,15 @@ child reads. Neither could go on. The child said "could not read", which was rig
 
 **Five.** You cannot wait silently for an answer from yourself.
 
+## 20. A shallow copy, and a number that counts itself
+
+**Engineer.** `{ ...record }` copies the top level only. The `usage` object inside stayed shared, so
+"the total before this run" was the total the last save wrote. Each save added the running sum again.
+Copy all the way down (`structuredClone`), and test a resume: compare the counter with the calls the
+server really answered.
+
+**Five.** You count your coins, put them in the jar, count the jar, and add that to the jar.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica

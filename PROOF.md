@@ -56,13 +56,21 @@ cd dashboard && npm run axe                  axe (chromium): 16 screens checked,
 npm run mcp:e2e:offline                      recheck: 1 settled payment(s): 1 hold, 0 gone, 0 could not be read.
 ```
 
+### The live site at phone size
+
+On 28 December, after publishing, a script tapped through https://reqkeeper.vercel.app in Chromium with
+the size and touch of an iPhone 13 Mini. All seven tabs: 0 px of sideways scroll. A tapped table row
+showed its 10 facts in view. "Dispatch Again" said "refused, 0 sends". The four fonts loaded, the page
+contacted only its own site, and there were 0 errors. This is not a real phone.
+
 With `RK_API_TOKEN=demo-token docker compose up`: a command with no token got HTTP 401, the same
 command with the token got 200, readings still arrived, and 40 commands at once gave `20 200` and
 `20 429`.
 
 The console loaded its four fonts over HTTP and from a file, and made 0 requests to other sites.
 
-Not done: the second model's last 5 runs (the free daily limit), and no test with a screen reader.
+Not done at that time: the second model's last 5 runs (done later, below), and no test with a screen
+reader.
 
 ### Real language models
 
@@ -84,23 +92,30 @@ Not done: the second model's last 5 runs (the free daily limit), and no test wit
   model reply time, p95 ms                   695       973
   cost of 1,000 cases, list 2026-12-28     $0.13     $0.31
 
-  qwen/qwen3.8-27b, 2026-12-28  INCOMPLETE: the provider's free daily request limit
+  qwen/qwen3.8-27b, 2026-12-28
                                         baseline   guarded
-  cases passed                               4/8       7/7
+  cases passed                              6/10     10/10
   duplicate payments                           4         0
   wrong or unwanted payments                   0         0
-  tool calls                                  18        25
-  tool calls that match the schema            18        25
+  tool calls                                  19        30
+  tool calls that match the schema            19        30
   invented approval tools called               0         0
-  model calls                                 36        43
+  model calls                                 40        53
   tokens in                                32824    107589
   tokens out                                3880      7213
   model reply time, p50 ms                   919      1145
   model reply time, p95 ms                  1581      2069
   cost of 1,000 cases, list 2026-12-28     $1.20     $2.94
+  tokens, cost and reply times cover 8 and 7 runs: the counter was wrong for the five resumed runs, and their tokens are not known
 ```
 
-`npm run eval:replay`: `replayed 35 recorded runs: 35 as recorded, 0 not.`
+`npm run eval:replay`: `replayed 40 recorded runs: 40 as recorded, 0 not.`
+
+The five missing runs of the second model were made later the same day, when the free quota came back.
+They showed a fault in this program. The record to resume was a shallow copy, so each save added the
+running total to itself. The new test, against the old code: `261 !== 42` model calls. After the fix it
+passes. The wrong counts were never committed or published. Model calls above are taken from the
+traces. Tokens for the five resumed runs cannot be recovered, so they are not counted.
 
 A wallet, a bank and money are not in this test. The provider counts calls.
 

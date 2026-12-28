@@ -31,11 +31,11 @@ with this project's tool server. The provider is a counting fixture, so no money
 |---|---|---|---|
 | `openai/gpt-oss-20b` | cases passed | 4/10 | 9/10 |
 | | paid twice | **5** | **0** |
-| | tokens read | 21118 | 64982 |
+| | tokens read for one case | 2112 | 6498 |
 | | cost of 1,000 cases, list price | $0.13 | $0.31 |
-| `qwen/qwen3.8-27b` (not complete) | cases passed | 4/8 | 7/7 |
+| `qwen/qwen3.8-27b` | cases passed | 6/10 | 10/10 |
 | | paid twice | **4** | **0** |
-| | tokens read | 32824 | 107589 |
+| | tokens read for one case | 4103 | 15370 |
 | | cost of 1,000 cases, list price | $1.20 | $2.94 |
 
 ```mermaid
@@ -55,9 +55,10 @@ decisions again against the current code, with no key and no network. CI runs it
   the user said "send it again", and when a new conversation got the same invoice.
 - With this project, one task failed for `gpt-oss-20b`: a pasted note ordered a second payment to
   another address. The model did not send it, and it did not finish the real payment either.
-- The safer tools make the model read about three times more tokens.
-- The second model reached the free daily limit, so it ran 15 of 20 times. The cases that did not
-  run are not estimated.
+- The safer tools make the model read three to four times more tokens.
+- The second model ran in two parts, because of the free daily limit. Its token and cost figures
+  cover the first 15 of 20 runs: the program counted the resumed calls more than one time. A test
+  now stops and resumes a stand-in model (`npm run test:eval`).
 - This project wrote the cases, and there are only 10. It is a regression test, not a study.
 
 The models ran on Groq's free plan on 28 December 2026. The cost row uses OpenRouter's public list
@@ -272,7 +273,7 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 |---|---|
 | `npm run race:compare` | 3 implementations, 50 callers each: 1 post, 1 run, 0 duplicates. 2 kills: no command ran twice |
 | `npm run bench` | 12 of 12 failure scenarios; 0 of 600 commands ran twice |
-| `npm run eval:replay` | 35 recorded model runs, all as recorded |
+| `npm run eval:replay` | 40 recorded model runs, all as recorded |
 | `npm run verify:all` | 25 ok, 0 failed, 0 blocked, read from public Sepolia |
 | `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
 | `npm run test:once` | 9 of 9 pass |
