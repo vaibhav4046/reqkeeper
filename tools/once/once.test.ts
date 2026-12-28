@@ -82,6 +82,18 @@ describe("once", () => {
     assert.equal(marks(file), 1);
   });
 
+  test("a command that outlives its wrapper cannot be forgotten while it runs", async () => {
+    const file = join(dir, "i");
+    const job = mark(file, `process.kill(process.ppid, "SIGKILL"); setTimeout(() => {}, 3000)`);
+    // Not once(): that would wait for the output of the command that lives on.
+    await new Promise((resolve) => spawn(process.execPath, args("run", "i", "--", ...job), { env, stdio: "ignore" }).on("exit", resolve));
+    assert.equal(once("forget", "i", "--not-done").status, 2);
+    assert.equal(once("run", "i", "--", ...job).status, 2);
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    assert.equal(once("forget", "i", "--not-done").status, 0);
+    assert.equal(marks(file), 1);
+  });
+
   test("a command that is not there is reported, and bad use prints the usage", () => {
     assert.equal(once("run", "h", "--", join(dir, "no-such-program")).status, 1);
     assert.equal(once("run", "h").status, 64);
