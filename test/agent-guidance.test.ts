@@ -92,6 +92,23 @@ describe("no agent is left without an instruction where it matters", () => {
       ...[...sources.matchAll(/refusedBeforeWrite\(\s*\w+,\s*"([A-Z_]+)"/g)].map((m) => m[1] as string),
       ...[...sources.matchAll(/refusal: "([A-Z_]+)"/g)].map((m) => m[1] as string),
     ]);
+    // A thrown error reaches the agent too, with its `code` as the refusal (src/mcp.ts). Those codes
+    // are declared as unions, so read each union: 43 of them once had no sentence.
+    const unions: Array<[string, string]> = [
+      ["src/request.ts", "RequestErrorCode"],
+      ["src/money.ts", "MoneyErrorCode"],
+      ["src/policy.ts", "RefusalCode"],
+      ["src/exclusion.ts", "ExclusionGap"],
+      ["src/abi.ts", "AbiErrorCode"],
+      ["src/identity.ts", "IdentityErrorCode"],
+    ];
+    for (const [file, name] of unions) {
+      const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+      const declared = new RegExp(`type ${name} =([^;]+);`).exec(source)?.[1];
+      assert.ok(declared, `${file} no longer declares ${name}, so this test stopped watching it`);
+      for (const m of declared.matchAll(/"([A-Z_]+)"/g)) emitted.add(m[1] as string);
+    }
+
     assert.ok(emitted.size > 0, "no refusal codes found, so this test is watching nothing");
     const unguided = [...emitted].filter((c) => !TERMINAL_FOR_AGENTS[c]);
     assert.deepEqual(unguided, [], `these refusals answer an agent with the generic fallback: ${unguided.join(", ")}`);
