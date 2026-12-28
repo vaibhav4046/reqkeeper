@@ -80,9 +80,9 @@ npm run once -- list
 - A job that failed, or whose computer died, is **not known**. It is not run again until you check
   and say so: `npm run once -- forget rent-2027-01 --not-done`. A failed command can have acted.
 - One ledger file (`~/.once.db`, or `ONCE_DB`) protects the callers that share it, and no others.
-- If the wrapper is killed but its command still runs, check that before you use `forget`.
+- `forget` refuses while the command itself still runs, even when its wrapper was killed.
 
-`npm run test:once`: 8 of 8 pass, one of them with 20 callers at the same time.
+`npm run test:once`: 9 of 9 pass, one of them with 20 callers at the same time.
 
 ## Scores: an agent that retries, with and without this
 
@@ -145,7 +145,7 @@ fields are those of a battery (`batteryId`, `action`, `powerKw`). Your device mu
 | `POST` after `validUntil` | It must not act. |
 | `GET` journal`/<commandKey>` | `executed`, `executionId`, `deviceTime`, `journalStartedAt` |
 
-All other answers are `UNKNOWN`. The service has no login, so keep it on a private network.
+All other answers are `UNKNOWN`. Set `RK_API_TOKEN`, and keep the service on a private network.
 
 ## 1 invoice. 50 workers. 1 payment.
 
@@ -275,11 +275,11 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 | `npm run eval:replay` | 35 recorded model runs, all as recorded |
 | `npm run verify:all` | 25 ok, 0 failed, 0 blocked, read from public Sepolia |
 | `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
-| `npm run test:once` | 8 of 8 pass |
+| `npm run test:once` | 9 of 9 pass |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
 | `npm test` | 742 of 742 pass |
-| `npm run test:pg` | 728 of 728 pass on PostgreSQL |
-| `cd reserve-once && ./gradlew test` | 17 of 17 pass |
+| `npm run test:pg` | 732 of 732 pass on PostgreSQL |
+| `cd reserve-once && ./gradlew test` | 20 of 20 pass |
 | `cd dashboard && npm run axe` | 12 dashboard screens, 0 problems |
 | `cd dashboard && npm run axe:console` | 44 console screens, 0 problems |
 
@@ -303,7 +303,8 @@ npm run axe
 npm run axe:console
 ```
 
-CI runs both checks in Chromium, Firefox and WebKit. WebKit is Safari's engine, not Safari.
+CI runs both checks in Chromium, Firefox and WebKit. A macOS job runs the same rules in Safari
+itself (`dashboard/axe-safari.mjs`), against a stand-in service for the dashboard.
 
 A passing check is not proof that each person can use the page. No person tested it with a screen
 reader.
@@ -329,14 +330,16 @@ reader.
 
 ### Limits of this part
 
-- The service has no login and no rate limit. Compose binds it to loopback. Cloud Run allows only
-  named identities.
-- The TypeScript PostgreSQL store runs one write transaction at a time across the database.
-- The CLI tools (`resolve`, `approve`) open SQLite files only.
+- The access token is one shared secret (`RK_API_TOKEN`), not a login for people. It is off until
+  you set it, and reads stay open. `RK_RATE_LIMIT` counts all callers together. Compose binds the
+  service to loopback. Cloud Run allows only named identities.
+- The TypeScript PostgreSQL store runs one write transaction at a time across the database. The
+  hash-chained audit log needs one total order.
 - The proof of `NOT_EXECUTED` assumes that the device enforces `validUntil` and that its clock does
   not go back.
 - The Java race is two JVMs on one machine, with a fixture. It is not a load test.
-- The console loads two fonts from Google Fonts. Without them it uses a system monospace font.
+- Reserve once is slower than a direct call. Each command is saved before and after the send, and
+  those writes are the safety.
 - Terraform for Cloud Run is in [`infra/`](infra/README.md). It was validated and never applied.
 
 ## When you should not use this
@@ -410,6 +413,7 @@ npm run mcp:e2e:offline
                       # the same assertions on an invoice that test keys sign, for when
                       #   Request's gateway is down.
 npm run eval:replay   # recorded decisions of real models, run again against this code
+npm run recheck       # reads each settled payment from the chain again. It cannot send.
 npm run probe:mcp     # KeeperHub's own MCP server, read-only by default
 npm run mcp:e2e       # the real server binary over stdin/stdout: propose, approve from a
                       #   separate process, settle once, then hammer it and pay nothing.
@@ -531,8 +535,11 @@ Sepolia only. Mainnet chain ids are refused in code, not in prose.
 
 Testnet only. The recorded live run is a single payee. The token allowance was granted out of
 band. The 24-hour key expiry is covered by a fixture test, not observed live. Settlement requires
-a minimum confirmation depth (default 2) but **nothing re-checks after settlement** — the honest
-phrase is "confirmed at a stated depth", never "final". The race proves the reservation and the
+a minimum confirmation depth (default 2), so the honest phrase is "confirmed at a stated depth",
+never "final". `npm run recheck` reads each settled payment from the chain again; nothing runs it by
+itself. A dry run that gets HTTP 429 uses up its attempt: to retry it would assume that a provider
+which refused to answer also did not act. An `EXECUTION_OUTCOME_UNKNOWN` payment has no command
+that frees it, because freeing it is the one change that could pay twice. The race proves the reservation and the
 compare-and-set across real processes against a counting fixture; it is not a live-money run. The
 38 recorded settlements predate several of the gates they sit alongside, and are not evidence
 those gates work.

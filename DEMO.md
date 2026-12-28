@@ -74,6 +74,15 @@ ONCE_DB=./demo-once.db npm run once -- run hello -- echo "paid"
 
 The second call prints no "paid". It says that the job is already done.
 
+## 7. Limits, shown (optional, 30 s)
+
+```bash
+RK_API_TOKEN=demo-token docker compose up -d --wait
+send "{\"commandId\":\"no-token-$ID\",\"batteryId\":\"sim-battery-1\",\"action\":\"CHARGE\",\"powerKw\":1}"
+```
+
+HTTP 401: with a token set, a change without it is refused.
+
 ## Stop
 
 ```bash

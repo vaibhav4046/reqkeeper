@@ -44,6 +44,26 @@ export REQKEEPER_PG_URL=postgres://postgres@127.0.0.1:5534/reqkeeper
 `npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0` at
 `cd1f7f6`. After the fix below: `tests 728, pass 728, fail 0`, three times in a row.
 
+### Limits closed after the merge
+
+```
+agent-guidance test against the old tables:  46 codes answered with the generic fallback
+npm test                                     tests 742, pass 742, fail 0
+npm run test:pg                              tests 732, pass 732, fail 0
+cd reserve-once && ./gradlew test            20 tests PASSED
+npm run test:once                            pass 9, fail 0 (five times in a row)
+cd dashboard && npm run axe                  axe (chromium): 16 screens checked, 0 problems.
+npm run mcp:e2e:offline                      recheck: 1 settled payment(s): 1 hold, 0 gone, 0 could not be read.
+```
+
+With `RK_API_TOKEN=demo-token docker compose up`: a command with no token got HTTP 401, the same
+command with the token got 200, readings still arrived, and 40 commands at once gave `20 200` and
+`20 429`.
+
+The console loaded its four fonts over HTTP and from a file, and made 0 requests to other sites.
+
+Not done: the second model's last 5 runs (the free daily limit), and no test with a screen reader.
+
 ### Real language models
 
 `npm run eval` (Groq free plan), then `npm run eval -- --price`
