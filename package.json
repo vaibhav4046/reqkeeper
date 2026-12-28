@@ -12,10 +12,18 @@
     "typecheck": "tsc --noEmit",
     "gate-a": "node --experimental-strip-types scripts/gate-a.ts",
     "race": "node --experimental-strip-types scripts/race.ts",
+    "race:compare": "node --experimental-strip-types scripts/race-compare.ts",
+    "bench": "node --experimental-strip-types scripts/bench.ts",
+    "test:pg": "node scripts/test-pg.mjs",
+    "once": "node --experimental-strip-types tools/once/once.ts",
+    "test:once": "node --experimental-strip-types --test \"tools/once/*.test.ts\"",
     "crash": "node --experimental-strip-types scripts/crash.ts",
     "numbers": "node --experimental-strip-types scripts/readme-numbers.ts",
     "verify:all": "node --experimental-strip-types scripts/verify-all.ts",
     "mcp:e2e": "node --experimental-strip-types scripts/mcp-e2e.ts",
+    "mcp:e2e:offline": "node --experimental-strip-types scripts/mcp-e2e.ts --offline",
+    "eval": "node --experimental-strip-types scripts/agent-eval.ts",
+    "eval:replay": "node --experimental-strip-types scripts/agent-eval.ts --replay",
     "evidence:mcp": "node --experimental-strip-types scripts/evidence-mcp.ts",
     "harness": "node --experimental-strip-types scripts/harness.ts",
     "verify:signatures": "node --experimental-strip-types scripts/verify-signatures.ts",
@@ -38,9 +46,11 @@
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
+    "@types/pg": "^8.23.1",
     "typescript": "5.9"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "playwright": "^1.63.0"
   }
 }

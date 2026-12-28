@@ -253,6 +253,20 @@ function auditArtifact(file: string): ArtifactAudit | null {
 }
 
 const scannedFiles = existsSync("docs") ? jsonFilesUnder("docs") : [];
+
+/**
+ * The earliest block anything under docs/ points at, and so the floor of every chain search.
+ *
+ * A window counted back from the head is not a floor. The per-row search looked 300,000 blocks
+ * back, the payments passed out of that window as the chain grew, and every row then read
+ * "inconclusive" for ever.
+ */
+const evidenceFloor = ((): number | undefined => {
+  const blocks = scannedFiles.flatMap((file) =>
+    [...readFileSync(file, "utf8").matchAll(/"(?:block|blockNumber|anchorBlock|invoiceAnchorBlock)"\s*:\s*(\d{6,})/g)].map((m) => Number(m[1])),
+  );
+  return blocks.length > 0 ? Math.min(...blocks) : undefined;
+})();
 const artifactAudits = scannedFiles.map(auditArtifact).filter((a): a is ArtifactAudit => a !== null);
 /** Race artifacts count their broadcasts inside nested waves, so section 1 adds its own. */
 const summaryDisagreements: string[] = artifactAudits.flatMap((a) => a.disagreements);
@@ -688,7 +702,28 @@ interface Corroborand {
  * back from Tenderly in one call — so one endpoint's silence is not evidence of absence. The
  * sweep unions endpoints in order and stops as soon as every reference has been seen.
  */
-const SWEEP_ENDPOINTS = [...new Set([RPC, "https://sepolia.gateway.tenderly.co", "https://sepolia.drpc.org"])];
+/**
+ * Public endpoints that still answer `eth_getLogs` for old blocks. publicnode now answers
+ * "pruned history unavailable" for these payments. Read-only, used by this checker alone, and left
+ * out when `REQKEEPER_RPC_ENDPOINTS` names the endpoints to ask.
+ */
+const ARCHIVE_ENDPOINTS = process.env.REQKEEPER_RPC_ENDPOINTS
+  ? []
+  : ["https://eth-sepolia.api.onfinality.io/public", "https://rpc.sepolia.ethpandaops.io"];
+const SWEEP_ENDPOINTS = [...new Set([RPC, ...negativeCorroborationEndpoints(), ...ARCHIVE_ENDPOINTS])];
+
+/** A public endpoint that says "slow down" has not answered. Wait, then ask it again. */
+async function patiently<T>(ask: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ask();
+    } catch (e) {
+      if (attempt === 6 || !/rate[ -]limit|too many requests/i.test((e as Error).message)) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
+}
+const getLogs = (endpoint: string, filter: object) => patiently(() => rpcCall(endpoint, "eth_getLogs", [filter]));
 const SWEEP_LOOKBACK = 300_000;
 /** publicnode answers `exceed maximum block range: 50000`, so ranges are chunked below its cap. */
 const SWEEP_RANGE = 45_000;
@@ -720,7 +755,7 @@ async function sweepPayments(references: readonly string[]): Promise<Map<string,
     }
   }
   if (head === null) throw lastError ?? new Error("no endpoint answered eth_blockNumber");
-  const floor = Math.max(0, head - SWEEP_LOOKBACK);
+  const floor = Math.max(0, Math.min(head - SWEEP_LOOKBACK, evidenceFloor ?? head));
 
   const found = new Map<string, SweptLog[]>();
   const seen = new Set<string>();
@@ -730,18 +765,16 @@ async function sweepPayments(references: readonly string[]): Promise<Map<string,
     if (found.size === wantedTopics.size) break;
     try {
       // A hash is only unique within one chain, and an RPC URL does not say which chain answers.
-      await assertChainId(endpoint);
+      await patiently(() => assertChainId(endpoint));
       let to = head;
       while (to >= floor) {
         const from = Math.max(floor, to - SWEEP_RANGE + 1);
-        const logs = (await rpcCall(endpoint, "eth_getLogs", [
-          {
-            address: ERC20_FEE_PROXY,
-            topics: [EVENT_TOPIC, [...wantedTopics.keys()]],
-            fromBlock: hex(from),
-            toBlock: hex(to),
-          },
-        ])) as Array<{ data: string; transactionHash: string; address?: string; topics?: string[] }>;
+        const logs = (await getLogs(endpoint, {
+          address: ERC20_FEE_PROXY,
+          topics: [EVENT_TOPIC, [...wantedTopics.keys()]],
+          fromBlock: hex(from),
+          toBlock: hex(to),
+        })) as Array<{ data: string; transactionHash: string; address?: string; topics?: string[] }>;
 
         for (const log of logs) {
           const reference = wantedTopics.get(String(log.topics?.[1] ?? "").toLowerCase());
@@ -792,7 +825,7 @@ async function corroborate(rows: readonly Corroborand[]): Promise<Map<string, { 
       // inconclusive — and inconclusive is never a pass.
       out.set(row.label, {
         status: "BLOCKED",
-        detail: `no fee-proxy event carrying ${row.reference} in the last ${SWEEP_LOOKBACK} blocks on ${SWEEP_ENDPOINTS.length} endpoint(s) — inconclusive, not "unpaid"`,
+        detail: `no fee-proxy event carrying ${row.reference} since block ${evidenceFloor ?? "?"} on ${SWEEP_ENDPOINTS.length} endpoint(s) — inconclusive, not "unpaid"`,
       });
       continue;
     }
@@ -1033,14 +1066,7 @@ if (payeeSet.size === 0) {
 } else {
   // The floor: the earliest block anything under docs/ points at. Invoice anchors are the usual
   // source, but a settled row's own block counts too, so deleting the invoices does not raise it.
-  const anchors = invoiceUniverse.map((i) => i.anchorBlock).filter((b): b is number => typeof b === "number");
-  const blocks: number[] = [...anchors];
-  for (const file of scannedFiles) {
-    for (const m of readFileSync(file, "utf8").matchAll(/"(?:block|blockNumber|anchorBlock|invoiceAnchorBlock)"\s*:\s*(\d{6,})/g)) {
-      blocks.push(Number(m[1]));
-    }
-  }
-  const floor = blocks.length > 0 ? Math.min(...blocks) : undefined;
+  const floor = evidenceFloor;
 
   const unaccounted: string[] = [];
   let head: number | undefined;
@@ -1051,17 +1077,26 @@ if (payeeSet.size === 0) {
   /** Every fee-proxy payment to one of our payees in the range, on one endpoint. */
   const sweep = async (endpoint: string, from: number, to: number): Promise<Map<string, string>> => {
     const hits = new Map<string, string>();
-    const CHUNK = 9_000; // the smallest range cap among the endpoints this asks
-    for (let lo = from; lo <= to; lo += CHUNK) {
-      const hi = Math.min(lo + CHUNK - 1, to);
-      const logs = (await rpcCall(endpoint, "eth_getLogs", [
-        {
+    // Large ranges mean few calls, and few calls stay under a public rate limit. An endpoint with a
+    // smaller cap says "range", and the same blocks are then asked for in smaller pieces.
+    let chunk = 45_000;
+    for (let lo = from; lo <= to; ) {
+      const hi = Math.min(lo + chunk - 1, to);
+      let answer: unknown;
+      try {
+        answer = await getLogs(endpoint, {
           address: ERC20_FEE_PROXY,
           topics: [EVENT_TOPIC],
           fromBlock: `0x${lo.toString(16)}`,
           toBlock: `0x${hi.toString(16)}`,
-        },
-      ])) as Array<{ data?: string; transactionHash?: string; topics?: string[] }>;
+        });
+      } catch (e) {
+        if (chunk <= 9_000 || !/range|response size/i.test((e as Error).message)) throw e;
+        chunk = 9_000;
+        continue;
+      }
+      lo = hi + 1;
+      const logs = answer as Array<{ data?: string; transactionHash?: string; topics?: string[] }>;
       for (const log of logs ?? []) {
         const fields = decodePaymentLogFields(log.data ?? "");
         if (!fields) {
@@ -1086,8 +1121,9 @@ if (payeeSet.size === 0) {
     // for and two others return in full.
     const all = new Map<string, string>();
     const errors: string[] = [];
-    for (const endpoint of [RPC, ...negativeCorroborationEndpoints()]) {
+    for (const endpoint of SWEEP_ENDPOINTS) {
       try {
+        await patiently(() => assertChainId(endpoint));
         for (const [k, v] of await sweep(endpoint, floor, head)) all.set(k, v);
         complete = true;
       } catch (e) {
@@ -1115,7 +1151,7 @@ if (payeeSet.size === 0) {
       : !complete
         ? `no endpoint completed the scan of ${floor ?? "?"}..${head ?? "?"} — ${failure ?? "unknown"}`
         : `every fee-proxy payment to this deployment's ${payeeSet.size} payee(s) over ${floor}..${head}, asked of ` +
-          `${1 + negativeCorroborationEndpoints().length} endpoint(s): ${paidToUs} found across their union, ` +
+          `${SWEEP_ENDPOINTS.length} endpoint(s): ${paidToUs} found across their union, ` +
           `every one accounted for by an evidence file. The payee set comes from docs/, the payments come from the chain.`,
   );
 }

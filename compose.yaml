@@ -1,0 +1,57 @@
+# The reserve-once service, PostgreSQL and a SIMULATED battery.
+#   docker compose up --build      then open http://127.0.0.1:8200
+name: rk-reserve-once
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: rk-db
+    environment:
+      # No password and no published port: only the containers on this network can reach it.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: reserve_once
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+    mem_limit: 256m
+
+  app:
+    build:
+      context: .
+      dockerfile: reserve-once/Dockerfile
+    image: rk-reserve-once:local
+    container_name: rk-app
+    environment:
+      RK_DB_URL: jdbc:postgresql://db:5432/reserve_once
+      RK_COMMAND_URL: http://battery:8210/commands
+      RK_JOURNAL_URL: http://battery:8210/journal
+    ports:
+      # Loopback only: the service has no login of its own.
+      - "127.0.0.1:8200:8200"
+    depends_on:
+      db:
+        condition: service_healthy
+    # "up --wait" returns only when the service answers, not when its process has started.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8200/api/commands"]
+      interval: 2s
+      retries: 60
+    mem_limit: 512m
+
+  battery:
+    image: rk-reserve-once:local
+    container_name: rk-battery
+    entrypoint:
+      - java
+      - -cp
+      - /app/reserve-once.jar
+      - -Dloader.main=dev.reqkeeper.once.SimulatedBattery
+      - org.springframework.boot.loader.launch.PropertiesLauncher
+    environment:
+      RK_BATTERY_BIND: 0.0.0.0
+      RK_SERVICE_URL: http://app:8200
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 160m

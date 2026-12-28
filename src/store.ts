@@ -1,5 +1,6 @@
 /**
- * Durable state. Six tables, one file, zero dependencies (node:sqlite).
+ * Durable state. Six tables. One SQLite file by default (node:sqlite, no dependency), or
+ * PostgreSQL through `src/pg-store.ts`, which runs this same class.
  *
  * Two invariants live here and nowhere else:
  *
@@ -11,7 +12,7 @@
  *
  * ponytail: SQLite is single-writer, so job claiming uses BEGIN IMMEDIATE + a lease column
  * rather than SELECT ... FOR UPDATE SKIP LOCKED. Fencing generations make a lost lease safe
- * regardless. Move to Postgres and swap claimJobs' body if more than one process ever writes.
+ * regardless. On PostgreSQL the same transaction takes an advisory lock, so the rule is the same.
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -414,12 +415,29 @@ export interface NewAttempt {
 type OpenedAttempt = { attemptId: number; reused: boolean; idempotencyKey: string };
 export type SendClaim = "CLAIMED" | "ALREADY_SENT" | "NOT_HELD" | "REVIEW_REJECTED" | "PLAN_EXPIRED";
 
-export class Store {
-  #db: DatabaseSync;
+/** What the store needs from a database. `DatabaseSync` is one; `src/pg-store.ts` makes another. */
+export interface SqlDb {
+  exec(sql: string): void;
+  prepare(sql: string): {
+    get(...params: any[]): unknown;
+    all(...params: any[]): unknown[];
+    run(...params: any[]): { changes: number | bigint };
+  };
+  close(): void;
+}
 
-  constructor(path = ":memory:") {
-    this.#db = openWithRetry(path);
-    migrate(this.#db);
+export class Store {
+  #db: SqlDb;
+
+  constructor(source: string | SqlDb = ":memory:") {
+    // Another database brings its own schema. The migration and the file check below are SQLite's.
+    if (typeof source !== "string") {
+      this.#db = source;
+      return;
+    }
+    const db = openWithRetry(source);
+    this.#db = db;
+    migrate(db);
     // The duplicate defence is a UNIQUE index in this file. A corrupted index silently stops
     // being a constraint, so the file is checked at open rather than trusted.
     const integrity = this.#db.prepare("PRAGMA integrity_check").get() as
@@ -428,7 +446,7 @@ export class Store {
     const verdict = integrity?.integrity_check ?? "unknown";
     if (verdict !== "ok") {
       throw new Error(
-        `refusing to open a corrupt settlement database (${path}): integrity_check said "${verdict}". ` +
+        `refusing to open a corrupt settlement database (${source}): integrity_check said "${verdict}". ` +
           "The uniqueness constraints that stop a double payment cannot be trusted here.",
       );
     }

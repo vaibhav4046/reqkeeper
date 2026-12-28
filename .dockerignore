@@ -1,0 +1,8 @@
+# Only the service and the dashboard go into the image.
+*
+!reserve-once
+!dashboard
+reserve-once/build
+reserve-once/.gradle
+dashboard/node_modules
+dashboard/dist

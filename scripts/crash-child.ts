@@ -33,7 +33,8 @@ import { KeeperHubProvider } from "../src/keeperhub.ts";
 import { buildPolicy, buildSourceFacts, buildSteps, NAMESPACE, type InvoiceFacts } from "../src/plan.ts";
 import type { ExecutionProvider } from "../src/provider.ts";
 import { settleObligation } from "../src/settle.ts";
-import { Store } from "../src/store.ts";
+import { openStore } from "../src/pg-store.ts";
+import type { Store } from "../src/store.ts";
 
 const [dbPath, baseUrl, rpcUrl, requestId, reference, payee, amount] = process.argv.slice(2);
 const CRASH_AT = process.env.REQKEEPER_CRASH_AT ?? "";
@@ -105,7 +106,7 @@ const facts: InvoiceFacts = {
 
 let store: Store | undefined;
 try {
-  store = new Store(dbPath);
+  store = openStore(dbPath);
   const chain = new KeeperHubProvider({ apiKey: "kh_fixture", chainId: 11155111, rpcUrl, baseUrl });
 
   const provider: ExecutionProvider = {

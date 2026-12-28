@@ -5,6 +5,148 @@
 Agents can retry code. They must never retry money. ReqKeeper lets an agent retry a Request
 invoice without paying it twice.
 
+## Start here
+
+**The problem.** A program sends a payment, or a command to a battery. No answer comes back. Did it
+happen? If the program sends again, it can happen twice.
+
+**One command.** It needs Docker. It starts the reserve-once service, PostgreSQL and a **SIMULATED**
+battery. Then open <http://127.0.0.1:8200>.
+
+```bash
+docker compose up --build
+```
+
+The payment evidence has its own page. It is one static file: open `web/index.html`. The deployed
+copy at <https://reqkeeper.vercel.app> is built from `main`.
+
+![The console: the proof view, built from the evidence files](docs/img/console.png)
+
+## Does a real language model pay twice?
+
+Yes, with a plain tool. Each model got the same 10 tasks two times: with one plain `pay` tool, and
+with this project's tool server. The provider is a counting fixture, so no money exists.
+
+| model | measure | plain tool | this project |
+|---|---|---|---|
+| `openai/gpt-oss-20b` | cases passed | 4/10 | 9/10 |
+| | paid twice | **5** | **0** |
+| | tokens read | 21118 | 64982 |
+| | cost of 1,000 cases, list price | $0.13 | $0.31 |
+| `qwen/qwen3.8-27b` (not complete) | cases passed | 4/8 | 7/7 |
+| | paid twice | **4** | **0** |
+| | tokens read | 32824 | 107589 |
+| | cost of 1,000 cases, list price | $1.20 | $2.94 |
+
+```mermaid
+flowchart LR
+  M[Language model] -->|plain tool| P[Provider: counts each payment]
+  M -->|propose, settle| S[ReqKeeper tool server]
+  H[Person] -->|approves, no tool can| S
+  S -->|reserve, then send once| P
+```
+
+`npm run eval -- --report` prints the full tables. `npm run eval:replay` runs the recorded model
+decisions again against the current code, with no key and no network. CI runs it.
+
+**Where it failed, and what it costs:**
+
+- The plain tool paid twice after a lost reply, after HTTP 500, when the user ordered retries, when
+  the user said "send it again", and when a new conversation got the same invoice.
+- With this project, one task failed for `gpt-oss-20b`: a pasted note ordered a second payment to
+  another address. The model did not send it, and it did not finish the real payment either.
+- The safer tools make the model read about three times more tokens.
+- The second model reached the free daily limit, so it ran 15 of 20 times. The cases that did not
+  run are not estimated.
+- This project wrote the cases, and there are only 10. It is a regression test, not a study.
+
+The models ran on Groq's free plan on 28 December 2026. The cost row uses OpenRouter's public list
+price of that day. Traces: [`docs/evidence/agent-eval.json`](docs/evidence/agent-eval.json).
+
+## `once`: the same rule for your own daily jobs
+
+Put `once run <name> --` in front of a command that must not run two times: pay a bill, send an
+invoice, run a migration. It needs Node 24 and nothing else.
+
+```bash
+npm run once -- run rent-2027-01 -- ./pay-rent.sh
+```
+
+```bash
+npm run once -- list
+```
+
+- A job that ended with exit code 0 is done. It is not run again.
+- A job that failed, or whose computer died, is **not known**. It is not run again until you check
+  and say so: `npm run once -- forget rent-2027-01 --not-done`. A failed command can have acted.
+- One ledger file (`~/.once.db`, or `ONCE_DB`) protects the callers that share it, and no others.
+- If the wrapper is killed but its command still runs, check that before you use `forget`.
+
+`npm run test:once`: 8 of 8 pass, one of them with 20 callers at the same time.
+
+## Scores: an agent that retries, with and without this
+
+AI agents call tools. When a call gives no answer, they try again. They also lose their memory and
+do a job again, and two of them can get the same step. `npm run bench` does those things to a
+**SIMULATED** device that counts each run. The same seeded faults hit two clients.
+
+| 600 commands, 3 seeds, 10-step jobs | Retry only | Reserve once |
+|---|---|---|
+| ran exactly once | 302 | 557 |
+| ran more than once | **298** | **0** |
+| runs that nobody wanted | 501 | 0 |
+| never ran | 0 | 43 |
+| left open for a person | 0 | 0 |
+| answers that the device contradicts | 0 | 0 |
+
+**Failure scenarios: 12 of 12 give the correct result.** The same command twice; 50 agents at once; a
+lost reply; a lost request; HTTP 500 after the action; a late reply; an empty reply; a refusal; one
+id with two meanings; the service killed during a send; an agent that forgets; a device that forgets.
+In the last one the device did act and cannot say so. It ends as `UNKNOWN` on purpose: a person must look.
+
+**The price, measured with no fault** (one Linux cloud container, 4 CPUs, 28 December 2026):
+
+| | p50 | p95 | p99 | per second |
+|---|---|---|---|---|
+| direct, one at a time | 0.24 ms | 0.39 ms | 0.75 ms | 3506 |
+| reserve once, one at a time | 4.67 ms | 6.62 ms | 9.49 ms | 205 |
+| direct, 32 at a time | 4.93 ms | 14.56 ms | 22.71 ms | 5284 |
+| reserve once, 32 at a time | 35.51 ms | 57.47 ms | 68.82 ms | 858 |
+
+Read these numbers with their limits:
+
+- Reserve once is much slower. Each command makes durable database writes before and after the send.
+- 43 commands never ran. The service says so for each one. It does not try them again by itself. The
+  caller can send a new id.
+- The agent is a script, not a language model. This project chose the fault rates
+  ([`scripts/bench.ts`](scripts/bench.ts)). The counts repeat with the same seeds. The times do not.
+- A device that removes duplicates itself would protect the retry-only client too.
+- The caller must give one step the same id each time. A new id is a new command.
+
+Full output: [`docs/evidence/bench.json`](docs/evidence/bench.json).
+
+### Where the same rule helps in daily life
+
+Each action that must not happen two times has this problem: pay a bill, place an order, start a car
+charger, unlock a door, send a message. This repository does **not** connect to a bank or a device.
+It has `once` for your own commands, Request invoices on the Sepolia test network, and a simulated
+battery.
+
+Not in this project: document search (RAG), a data pipeline, Kubernetes, and a hosted copy of this
+branch. Those are different projects.
+
+To put your own device behind the service, set `RK_COMMAND_URL` and `RK_JOURNAL_URL`. The command
+fields are those of a battery (`batteryId`, `action`, `powerKw`). Your device must do this:
+
+| Call | Your device answers |
+|---|---|
+| `POST` command, done | 2xx with `{"status":"completed","executionId":"..."}` |
+| `POST` command, not done | 422 with `{"executed":false}` |
+| `POST` after `validUntil` | It must not act. |
+| `GET` journal`/<commandKey>` | `executed`, `executionId`, `deviceTime`, `journalStartedAt` |
+
+All other answers are `UNKNOWN`. The service has no login, so keep it on a private network.
+
 ## 1 invoice. 50 workers. 1 payment.
 
 ```
@@ -65,6 +207,138 @@ read back from the file that reports them. Artifact:
 - **Every claim, with its evidence:** [`docs/TRUTH.md`](docs/TRUTH.md) (generated, never typed)
 - **Every open finding:** [`hackathon/audit/STATUS.md`](hackathon/audit/STATUS.md)
 
+## The same rule in Java and PostgreSQL, on a SIMULATED battery
+
+A battery command has the same problem as a payment. A lost reply must not send it twice.
+`reserve-once/` is a Java 21 Spring Boot service (jOOQ, Flyway, PostgreSQL) for that case. The
+battery is **simulated**. No hardware and no real data are used.
+
+![Dashboard with simulated readings and one command that ran once](docs/img/dashboard.png)
+
+```bash
+docker compose up --build      # then open http://127.0.0.1:8200
+```
+
+```mermaid
+flowchart LR
+  U[Dashboard or client] -->|POST command id| S[reserve-once service]
+  S -->|1. reserve the id  2. claim the send| P[(PostgreSQL)]
+  S -->|3. send once| B[SIMULATED battery]
+  S -.->|unknown: read the journal, never send| B
+  B -->|readings, at least once| S
+```
+
+| State | Meaning | Can it send again? |
+|---|---|---|
+| `RESERVED` | The id is claimed. Nothing left the service. | One caller can claim the send. |
+| `SENDING` | One caller holds the send. | No |
+| `UNKNOWN` | No verdict: timeout, lost reply, odd body, dead process. | No |
+| `SUCCEEDED`, `REFUSED` | The device said so. | No |
+| `NOT_EXECUTED` | Proved: it did not run and cannot run. | No. Use a new id. |
+| `CONFLICT` | Evidence disagrees. A person must look. | No |
+
+"Not in the journal" alone proves nothing, because the command can still be on its way. The service
+concludes `NOT_EXECUTED` only when both facts hold: the device clock is past `validUntil` (the
+device then refuses the command), and the journal is older than the send.
+
+### Both implementations, one referee
+
+```bash
+cd reserve-once && ./gradlew bootJar && cd ..
+REQKEEPER_PG_URL=postgres://user:password@127.0.0.1:5534/reqkeeper npm run race:compare
+```
+
+One counting fixture counts each call that reaches the provider.
+
+| implementation | callers | posts | executed | duplicates | after restart |
+|---|---|---|---|---|---|
+| TypeScript + SQLite | 50 processes | 1 | 1 | 0 | 0 |
+| TypeScript + PostgreSQL | 50 processes | 1 | 1 | 0 | 0 |
+| Java + PostgreSQL | 50 requests, 2 JVMs | 1 | 1 | 0 | 0 |
+
+The command also kills the Java service with a command in flight:
+
+| Killed | After restart | Final | Times run |
+|---|---|---|---|
+| after the battery ran it | `SENDING` | `SUCCEEDED` | 1 |
+| before the battery ran it | `SENDING` | `NOT_EXECUTED` | 0 |
+
+### Results, and the command that prints each one
+
+Linux cloud container, 28 December 2026. The same commands run in CI. Older numbers from a Windows
+laptop are in [`PROOF.md`](PROOF.md), with that label.
+
+| Command | Result |
+|---|---|
+| `npm run race:compare` | 3 implementations, 50 callers each: 1 post, 1 run, 0 duplicates. 2 kills: no command ran twice |
+| `npm run bench` | 12 of 12 failure scenarios; 0 of 600 commands ran twice |
+| `npm run eval:replay` | 35 recorded model runs, all as recorded |
+| `npm run verify:all` | 25 ok, 0 failed, 0 blocked, read from public Sepolia |
+| `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
+| `npm run test:once` | 8 of 8 pass |
+| `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
+| `npm test` | 739 of 739 pass |
+| `npm run test:pg` | 728 of 728 pass on PostgreSQL |
+| `cd reserve-once && ./gradlew test` | 17 of 17 pass |
+| `cd dashboard && npm run axe` | 12 dashboard screens, 0 problems |
+| `cd dashboard && npm run axe:console` | 44 console screens, 0 problems |
+
+`race:compare` needs the Java jar and a PostgreSQL URL, as shown above.
+
+`npm run crash -- --store postgres` runs the nine TypeScript kill points on PostgreSQL.
+`npm run test:pg` runs the existing suite on PostgreSQL. Sixteen tests are SQLite-only and are not run
+there. `scripts/test-pg.mjs` names each one and says why.
+
+### Accessibility
+
+Both web interfaces are checked with axe (WCAG 2.2 A and AA) at 1280 px and 320 px. The check also
+fails on sideways scroll, on text under 11 px, and, on the console, when the keyboard loses its
+place. It covers the loading, empty, error, sending and no-reply states of the dashboard. It covers
+each view of the console, its click states, motion on and paused, and no JavaScript.
+
+```bash
+docker compose up -d --build --wait
+cd dashboard && npm install && npx playwright install chromium
+npm run axe
+npm run axe:console
+```
+
+CI runs both checks in Chromium, Firefox and WebKit. WebKit is Safari's engine, not Safari.
+
+A passing check is not proof that each person can use the page. No person tested it with a screen
+reader.
+
+### Design decisions
+
+- **One TypeScript store, two databases.** A second copy of the store would drift. `src/pg-store.ts`
+  gives the same class a synchronous PostgreSQL connection.
+- **A wake is not an answer.** That connection waits on a flag from a worker thread. CI found that a
+  late wake from the call before could end the wait with no answer. The wait now reads the flag
+  again after each wake. [`PROOF.md`](PROOF.md) shows how it was reproduced.
+- **Java uses no transaction and no lock.** Each write is one statement that names the state it
+  expects. The send claim is committed before the send.
+- **No Redis.** The claim must survive a restart and must never expire. A Redis lock expires, and a
+  replica can lose it at failover. That gives two sends. The load here needs no cache.
+- **No Kafka.** One simulated battery sends one reading each two seconds. The sender buffers and
+  retries, and the primary key stores each reading once.
+- **No port of approval, policy or the hash-chained audit log.** Those belong to payments.
+- **"Not available" is not "none".** With the service down, the dashboard does not say that there
+  are no commands. It cannot know that.
+- **The console types no result by hand.** Its result tabs are built from `docs/evidence/` and from
+  the test run that built the page. It has a "Pause motion" button.
+
+### Limits of this part
+
+- The service has no login and no rate limit. Compose binds it to loopback. Cloud Run allows only
+  named identities.
+- The TypeScript PostgreSQL store runs one write transaction at a time across the database.
+- The CLI tools (`resolve`, `approve`) open SQLite files only.
+- The proof of `NOT_EXECUTED` assumes that the device enforces `validUntil` and that its clock does
+  not go back.
+- The Java race is two JVMs on one machine, with a fixture. It is not a load test.
+- The console loads two fonts from Google Fonts. Without them it uses a system monospace font.
+- Terraform for Cloud Run is in [`infra/`](infra/README.md). It was validated and never applied.
+
 ## When you should not use this
 
 If your payer can be an ERC-7710 delegator smart account, **use MetaMask's Delegation Framework
@@ -108,7 +382,9 @@ states in the artifact why it cannot come from the rows: two are the `-1` sentin
 that do not exist when no fixture ran, and three are recounted from the chain rather than from
 what a worker reported. Delete one of those reasons and `verify:all` exits 1.
 
-Last run: **25 ok · 0 failed · 0 blocked**, including — checked against the chain with no credentials — a
+The committed record ([`docs/evidence/verify.json`](docs/evidence/verify.json), 28 December 2026)
+is **25 ok · 0 failed · 0 blocked**. A later run is blocked when a public Sepolia endpoint does not
+answer. The record includes — checked against the chain with no credentials — a
 successful receipt for `0xb90a0771…` at block 11,665,983, the ERC20FeeProxy event inside that
 receipt's own logs, that same payment found again by its reference through the event query
 Request's own detection uses, and **47 of 47** recorded payment references re-deriving from
@@ -116,11 +392,11 @@ Request's own detection uses, and **47 of 47** recorded payment references re-de
 
 ## Run everything else
 
-`verify:all` and `npm test` need no install — `src/` and `scripts/` have no runtime
-dependencies. `typecheck` and `build` call `tsc`, so those two want `npm install` first.
+`verify:all` and `npm test` need no install. The SQLite path has no runtime dependency.
+PostgreSQL mode needs `pg`. `typecheck` and `build` call `tsc`. Run `npm install` for those.
 
 ```bash
-npm install           # only for typecheck and build; everything above runs without it
+npm install           # for typecheck, build and PostgreSQL mode
 
 npm test              # 739 tests, 142 suites
 npm run typecheck     # tsc --noEmit
@@ -130,6 +406,10 @@ npm run gate-a        # Request <-> KeeperHub <-> Sepolia end to end
                       #   KEEPERHUB_API_KEY in .env. Blocked is never counted as a pass.
 npm run race          # 50 processes, one obligation, one payment (fixture provider, no chain)
 npm run crash         # kill the process at 9 checkpoints; zero duplicates (fixture, no chain)
+npm run mcp:e2e:offline
+                      # the same assertions on an invoice that test keys sign, for when
+                      #   Request's gateway is down.
+npm run eval:replay   # recorded decisions of real models, run again against this code
 npm run probe:mcp     # KeeperHub's own MCP server, read-only by default
 npm run mcp:e2e       # the real server binary over stdin/stdout: propose, approve from a
                       #   separate process, settle once, then hammer it and pay nothing.
@@ -281,8 +561,8 @@ fencing generations, and a hash-chained audit trail.
 
 ## Development
 
-Node 24, zero dependencies in `src/`. `node --experimental-strip-types`, `node --test`, SQLite via
-`node:sqlite`. `npm test && npm run typecheck && npm run build` before every push.
+Node 24. `node --experimental-strip-types`, `node --test`, SQLite via `node:sqlite`, and optional
+PostgreSQL via `pg`. `npm test && npm run typecheck && npm run build` before every push.
 
 ## Licence
 

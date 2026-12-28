@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.mp4 binary
 *.png binary
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

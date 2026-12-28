@@ -1,0 +1,17 @@
+server:
+  port: ${PORT:8200}
+spring:
+  datasource:
+    url: ${RK_DB_URL:jdbc:postgresql://127.0.0.1:5534/reserve_once}
+    username: ${RK_DB_USER:postgres}
+    password: ${RK_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${RK_DB_POOL:10}
+rk:
+  # Where a command is sent, and where the device's own record of commands is read.
+  # An empty journal URL means no evidence exists: an unknown outcome then stays unknown.
+  command-url: ${RK_COMMAND_URL:http://127.0.0.1:8210/commands}
+  journal-url: ${RK_JOURNAL_URL:http://127.0.0.1:8210/journal}
+  send-timeout: ${RK_SEND_TIMEOUT:5s}
+  clock-skew: ${RK_CLOCK_SKEW:5s}
+  resolve-interval: ${RK_RESOLVE_INTERVAL:5s}

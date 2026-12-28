@@ -1,0 +1,154 @@
+# Learn: reserve once, send once
+
+Each part has two explanations. The first is for an engineer. The second is for a five-year-old.
+The battery is simulated everywhere.
+
+## 1. The problem
+
+**Engineer.** A send has three results: success, failure, and no answer. "No answer" is the hard
+one. The action can have happened. A retry can do it twice. So the system records its intent
+before it sends, and it never turns "no answer" into "send again".
+
+**Five.** You post a letter with money in it. You do not know if it arrived. You do not post more
+money. You ask first.
+
+## 2. Reserve the id
+
+**Engineer.** The command id gives one primary key: a hash with a length before each part. So
+`("a", "b:c")` and `("a:b", "c")` cannot collide. A second insert changes nothing. A fingerprint of
+battery, action and power rejects the same id with a different command (HTTP 409). The TypeScript
+code does the same with the obligation id and the plan hash.
+
+**Five.** Each job gets one ticket with a number. You cannot get a second ticket for the same job.
+
+## 3. Claim the send
+
+**Engineer.** `UPDATE ... SET state = 'SENDING' WHERE key = ? AND state = 'RESERVED'`. PostgreSQL
+locks the row. The second updater waits, reads the new state, and changes no row. The statement
+commits before the HTTP call. A crash after it leaves `SENDING`, which nothing sends again.
+
+**Five.** Only one child can take the ball. When it is gone, the others cannot take it.
+
+## 4. Unknown stays unknown
+
+**Engineer.** Only two replies are verdicts: 2xx with `completed`, and 422 with `executed: false`.
+All other results are `UNKNOWN`. A resolver reads the device journal. It has no path to send.
+
+**Five.** If you did not hear "yes" or "no", you do not guess. You look.
+
+## 5. When is "it did not happen" true?
+
+**Engineer.** An empty journal is not proof. The request can still be in a queue. Two facts make it
+proof. The device refuses a command after `validUntil`, and its clock is past that time. The
+journal started before the send. The first fact is like the used nonce in the TypeScript code. The
+second is like a chain scan that reaches the invoice block.
+
+**Five.** "I did not see the pizza" is not "the pizza will not come". After the shop closes, and if
+you watched the door all day, it is.
+
+## 6. One store, two databases
+
+**Engineer.** The TypeScript store is synchronous. The PostgreSQL adapter runs `pg` on a worker
+thread and blocks with `Atomics.wait`. A few SQL spellings change. Each write transaction takes one
+advisory lock, which keeps SQLite's single-writer rule. PostgreSQL only warns on a nested `BEGIN`,
+so the adapter refuses it. Without that, an inner `COMMIT` ends the outer transaction.
+
+**Five.** Same recipe, new oven. We checked the cake with the same tests.
+
+## 7. Readings
+
+**Engineer.** The sender keeps a reading until the service accepts it (at least once). The primary
+key `(battery_id, taken_at)` stores it once. The buffer is in memory and holds about one hour.
+
+**Five.** You tell Mum again until she says "I heard". She writes it down only one time.
+
+## 8. "Started" is not "ready"
+
+**Engineer.** `docker compose up --wait` waits for a health check. A service with no health check
+counts as ready when its process starts. The demo script then called a port that did not listen yet,
+and each call failed. The fix is a health check that asks the service a real question.
+
+**Five.** The shop turned its sign to "open" while the door was still locked.
+
+## 9. "I do not know" is not "there is none"
+
+**Engineer.** A screen with no data has four states: loading, empty, not available, and full. The
+dashboard showed "No readings yet" when the service was down. Keep "empty" and "not available"
+apart, and test each one by faking the reply.
+
+**Five.** You cannot open the fridge. Do not say that the fridge is empty.
+
+## 10. A robot checks the page, but only the screens you show it
+
+**Engineer.** axe reads the page as it is at one moment. A hidden view, an error state or a 320 px
+phone width needs its own run. axe also did not find cards that only a mouse could open: they were
+plain `div`s. The script now uses the keyboard and checks where the focus goes.
+
+**Five.** A teacher can only mark the pages that you hand in.
+
+## 11. Built files must be built
+
+**Engineer.** `web/index.html` is generated from `tools/web/template.html`. A commit changed the
+template only. CI builds again and compares with `git diff --exit-code`, so it failed.
+
+**Five.** You changed the recipe. You did not bake the new cake.
+
+## 12. A benchmark needs a rival and a price
+
+**Engineer.** "0 duplicates" means little alone. The benchmark gives the same seeded faults to a
+plain retry loop and to reserve-once. It counts on the device, not in the client. It also reports
+what reserve-once loses: commands that never run, and time. A fixed seed makes the fault list repeat,
+so a changed count means changed code.
+
+**Five.** Two runners, the same road, the same puddles. We count who fell, and we also say who was
+slower.
+
+## 13. Why the middle time and the slow tail
+
+**Engineer.** p50 is the middle time. p99 is the time that 1 call in 100 exceeds. An average hides
+the slow calls, and a retrying agent meets them.
+
+**Five.** Most days the bus takes 5 minutes. One day it takes 20. Plan for that day too.
+
+## 14. A wake is not an answer
+
+**Engineer.** A thread that sleeps on a flag must check the flag again after it wakes, in a loop. A
+notify can be late, and belong to the call before. This project had one `Atomics.wait` with no loop.
+CI found it once in many runs. A short pause in the right place made it happen each time, which is
+how to prove a race. Then the fix and a test.
+
+**Five.** You wait for the pizza and the doorbell rings. Open the door and look. It can be the
+neighbour.
+
+## 15. Test the tool with a real model, against a dumb baseline
+
+**Engineer.** A scripted test shows that the code holds. It does not show what a model does. Give a
+model the same tasks with a plain tool and with your tool, and count on the server side. Record its
+tool calls. Replaying them in CI catches a code change that breaks the guard, at no model cost. The
+replay does not test the model: a new model needs a new recording.
+
+**Five.** You give a child two cookie jars. One has a lid. Count the cookies after, not what the
+child says.
+
+## 16. A search window that moves with time
+
+**Engineer.** `verify:all` searched the last 300,000 blocks. It passed when written. The chain grew,
+the payments left the window, and it could never pass again. Anchor a search to the data (the oldest
+block the evidence names), not to "now". Public servers also delete old history, so ask one that
+keeps it, and wait when it says "slow down".
+
+**Five.** You look only in this week's mail for last year's letter.
+
+## Interview questions
+
+1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica
+   can lose the key at failover. A row with a unique key does not expire.
+2. **Is this exactly once?** No. It is at most once from this service, then evidence. If no evidence
+   exists, the command stays `UNKNOWN` and a person decides.
+3. **The process dies between the claim and the send. What happens?** The row says `SENDING`. It
+   becomes `UNKNOWN`. It is never sent. After `validUntil`, the journal proves `NOT_EXECUTED`.
+4. **Why does the device not remove duplicates?** A real one can. The simulated one does not, so
+   the tests prove the service's part. An idempotent device is a second defence, not the first.
+5. **What would you change for more load?** Remove the single advisory lock in the TypeScript
+   PostgreSQL store. Read open commands in batches with `FOR UPDATE SKIP LOCKED`. Put a queue in
+   front of the readings only when one database cannot take the insert rate.
