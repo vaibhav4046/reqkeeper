@@ -63,6 +63,14 @@ the size and touch of an iPhone 13 Mini. All seven tabs: 0 px of sideways scroll
 showed its 10 facts in view. "Dispatch Again" said "refused, 0 sends". The four fonts loaded, the page
 contacted only its own site, and there were 0 errors. This is not a real phone.
 
+The menu and counters were then made shorter on phones. `cd dashboard && npm run axe:console` prints and
+limits where the headline starts:
+
+```
+headline @320: starts 307 px from the top of a 800 px screen
+axe (chromium): 44 console screens checked, 0 problems.
+```
+
 With `RK_API_TOKEN=demo-token docker compose up`: a command with no token got HTTP 401, the same
 command with the token got 200, readings still arrived, and 40 commands at once gave `20 200` and
 `20 429`.

@@ -51,6 +51,12 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 
   };
 
   let page = await open();
+  // On a phone the headline must be near the top, not under a screen of menu.
+  if (viewport.width < 500) {
+    const top = await page.locator(".hero-title").evaluate((h) => Math.round(h.getBoundingClientRect().top));
+    console.log(`headline ${at}: starts ${top} px from the top of a ${viewport.height} px screen`);
+    if (top > 340) problems.push(`headline ${at}: starts ${top} px down, more than 340`);
+  }
   const view = async (name) => {
     await page.evaluate((v) => { location.hash = v; }, name);
     await page.locator(`#v-${name}`).waitFor();
