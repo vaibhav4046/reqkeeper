@@ -86,6 +86,16 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 
   await check(page, `no reply ${at}`);
   await page.context().close();
 
+  // The service asks for a token, then says there are too many commands.
+  for (const [status, name, said] of [[401, "needs token", /needs a token/], [429, "too many", /too many commands/]]) {
+    page = await open((route) => route.fulfill(route.request().method() === "POST" ? json({}, status) : json([])));
+    await page.getByRole("button", { name: "Send command" }).click();
+    await expectText(page, `${name} ${at}`, said);
+    if (status === 401) await page.getByLabel("Access token").waitFor();
+    await check(page, `${name} ${at}`);
+    await page.context().close();
+  }
+
   // The real service: send one command, send it again, wait for a reading.
   page = await open();
   await page.getByRole("button", { name: "Send command" }).click();

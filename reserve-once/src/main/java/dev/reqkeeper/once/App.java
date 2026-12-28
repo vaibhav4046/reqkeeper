@@ -13,7 +13,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class App {
 
     @ConfigurationProperties("rk")
-    public record Settings(String commandUrl, String journalUrl, Duration sendTimeout, Duration clockSkew) {}
+    public record Settings(
+            String commandUrl, String journalUrl, Duration sendTimeout, Duration clockSkew, String apiToken, int rateLimit) {}
 
     public static void main(String[] args) {
         SpringApplication.run(App.class, args);

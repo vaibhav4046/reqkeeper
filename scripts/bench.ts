@@ -137,6 +137,8 @@ async function startApp(): Promise<void> {
       RK_DB_URL: `jdbc:postgresql://${url.host}/reserve_bench`,
       RK_DB_USER: decodeURIComponent(url.username),
       RK_DB_PASSWORD: decodeURIComponent(url.password),
+      RK_RATE_LIMIT: "0",
+      RK_API_TOKEN: "",
       RK_DB_POOL: "10",
       RK_COMMAND_URL: `${DEVICE}/commands`,
       RK_JOURNAL_URL: `${DEVICE}/journal`,

@@ -15,3 +15,6 @@ rk:
   send-timeout: ${RK_SEND_TIMEOUT:5s}
   clock-skew: ${RK_CLOCK_SKEW:5s}
   resolve-interval: ${RK_RESOLVE_INTERVAL:5s}
+  # Off when empty or 0. See Guard.java.
+  api-token: ${RK_API_TOKEN:}
+  rate-limit: ${RK_RATE_LIMIT:0}

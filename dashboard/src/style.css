@@ -19,6 +19,7 @@ form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
 label { display: grid; gap: .25rem; font-weight: 600; }
 select, input, button { font: inherit; padding: .5rem .75rem; border: 2px solid var(--ink); background: #fff; color: var(--ink); }
 input { width: 7rem; }
+input[type="password"] { width: 14rem; max-width: 100%; }
 button { cursor: pointer; background: var(--accent); color: #fff; font-weight: 700; }
 button.quiet { background: #fff; color: var(--ink); }
 button:hover:not(:disabled) { box-shadow: 3px 3px 0 var(--ink); }
