@@ -193,39 +193,33 @@ The commands took 6 seconds. The two minutes are for the talk. No person timed t
 
 ### CI
 
-[Run of `dab6209`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52200481506), the last
-commit that changed code: `postgres-and-java`, `dashboard` and `terraform` passed.
+[Run of `aa3f67b`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52209004827), the last
+commit that changed code. `verify`, `postgres-and-java`, `dashboard` and `terraform` passed.
 
 ```
-tests 728, pass 728, fail 0                                       (test:pg)
+tests 739, pass 739, fail 0
+replayed 35 recorded runs: 35 as recorded, 0 not.
+25 ok · 0 failed · 0 blocked
+30 of 30 documented numbers match the evidence
+axe (chromium): 12 screens checked, 0 problems.
+axe (chromium): 44 console screens checked, 0 problems.
+axe (firefox): 12 screens checked, 0 problems.
+axe (firefox): 44 console screens checked, 0 problems.
+axe (webkit): 12 screens checked, 0 problems.
+axe (webkit): 44 console screens checked, 0 problems.
 score: 12 of 12 scenarios; 0 of 600 commands ran twice with reserve once.
-axe: 12 screens checked, 0 problems.
-axe: 44 console screens checked, 0 problems.
 ```
 
-The benchmark counts in CI were the same as here: 302 and 298 for retry only; 557, 0 and 43 for
-reserve once. The times were different, because the machine is different: for example, reserve once
-at 32 at a time gave 756 commands per second in CI.
-
-`verify` failed at `agent surface end to end`, as in each run on this branch and on `main`:
-
-```
-FAIL  propose_payment stops at AWAITING_APPROVAL — ... Request gateway answered HTTP 522
-5 check(s) FAILED.
-```
-
-`sepolia.gateway.request.network` did not answer from this container either. The step is not changed.
-This session could not press "rerun" (HTTP 403). Each push started a new run. The steps before it
-passed: type check, 739 tests, refusal harness, build, "the built page must match the commit", race
-and crash. The step after it, `verify every public claim`, did not run.
+One job fails: `request-gateway-live`. Request's public gateway answers HTTP 522, and so did its
+mainnet gateway when this was probed. No other address is in Request's documentation. The step is
+the same as before, in its own job. It is not marked optional, so the run is red until Request's
+server answers. The `verify` job runs the same assertions with `npm run mcp:e2e:offline`.
 
 ### Not clean, and not run
 
-- `npm run verify:all` in the clean clone: `18 ok · 0 failed · 7 blocked`. The public Sepolia reads
-  did not answer from this container.
 - Terraform was not run here (no `terraform` program). CI ran `fmt` and `validate`. No apply.
 - No cloud deployment. No credential. No money moved.
-- No test with a screen reader. No Firefox or Safari.
+- No test with a screen reader. No test in Safari itself (CI uses WebKit, its engine).
 
 ## 27 December 2026, Windows laptop
 
