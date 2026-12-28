@@ -6,7 +6,8 @@
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "axe": "node axe.mjs",
-    "axe:console": "node axe-console.mjs"
+    "axe:console": "node axe-console.mjs",
+    "axe:gateway": "node axe-gateway.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

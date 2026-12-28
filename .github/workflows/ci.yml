@@ -73,6 +73,16 @@ jobs:
       - name: a gateway that is down is reported, not passed
         run: npm run test:probe
 
+      # once-gateway: each promise and each attack found by review is a test. Local servers only.
+      - name: once-gateway tests
+        run: npm run test:gateway
+
+      - name: once-gateway search, BM25 part of the measurement
+        run: npm run eval:search
+
+      - name: once-gateway image, one request sent twice and again after a restart
+        run: ./gateway/smoke.sh
+
       # Credential-free by construction: it imports no provider and cannot move money.
       - name: verify every public claim
         run: npm run verify:all
@@ -143,6 +153,9 @@ jobs:
       - name: axe on every view of the console in web/
         working-directory: dashboard
         run: npm run axe:console
+      - name: axe on every state of the once-gateway page
+        working-directory: dashboard
+        run: npm run axe:gateway
       # The same checks in the two other browser engines. WebKit is Safari's engine, not Safari.
       - name: the same two checks in Firefox and WebKit
         working-directory: dashboard
@@ -152,6 +165,7 @@ jobs:
           for engine in firefox webkit; do
             AXE_BROWSER=$engine npm run axe || failed=1
             AXE_BROWSER=$engine npm run axe:console || failed=1
+            AXE_BROWSER=$engine npm run axe:gateway || failed=1
           done
           exit $failed
       - if: always()
