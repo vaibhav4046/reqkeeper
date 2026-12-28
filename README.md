@@ -355,8 +355,8 @@ reader.
 - The live invoice path needs Request's public gateway. When it is down, nothing is paid.
 - The hosted `/api/mcp` is read-only and has no login and no rate limit. Its `verify_payment` tool
   reads public Sepolia servers each time it is called.
-- There is no load test result. [`tools/load`](tools/load/README.md) has a script for the battery
-  service that has not been run at load.
+- The battery service has one local load test, not a scale claim: 699 requests a second, p95 58.5 ms,
+  0 failed in 41,960 requests. See [`tools/load`](tools/load/README.md) for the set-up.
 
 ## When you should not use this
 

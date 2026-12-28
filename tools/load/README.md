@@ -1,7 +1,18 @@
 # Load test: reserve-once with a simulated battery
 
 It uses [k6](https://k6.io) in a container, so there is nothing to install but Docker. All traffic
-stays on your machine. No result is committed, because nobody has run it at load yet.
+stays on your machine.
+
+## Result, 28 December 2026
+
+| Requests | Requests/s | p95 | Failed | Commands in the database at the end |
+|---|---|---|---|---|
+| 41,960 | 699 | 58.5 ms | 0 | 20,980 |
+
+20 callers for 60 seconds, every check passed (each retry named the same device record), rate limit
+off. One 4-CPU Xeon 2.1 GHz virtual machine with 15.7 GiB ran k6, the service (512 MB limit, 293 MB
+used after the run), PostgreSQL (256 MB) and the simulated battery (160 MB). The image held a jar and
+dashboard built from this branch on the host, on the same runtime base as `reserve-once/Dockerfile`.
 
 Run these from the root of the repository, in bash or in PowerShell.
 
