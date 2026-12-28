@@ -213,27 +213,21 @@ The commands took 6 seconds. The two minutes are for the talk. No person timed t
 
 ### CI
 
-[Run of `aa3f67b`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52209004827), the last
-commit that changed code. `verify`, `postgres-and-java`, `dashboard` and `terraform` passed.
+At `3e2cee1`: `verify`, `postgres-and-java`, `dashboard` and `terraform` passed, on the push and on the
+pull request.
+
+The `safari` job ran on [`9020785`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52217726872):
 
 ```
-tests 739, pass 739, fail 0
-replayed 35 recorded runs: 35 as recorded, 0 not.
-25 ok · 0 failed · 0 blocked
-30 of 30 documented numbers match the evidence
-axe (chromium): 12 screens checked, 0 problems.
-axe (chromium): 44 console screens checked, 0 problems.
-axe (firefox): 12 screens checked, 0 problems.
-axe (firefox): 44 console screens checked, 0 problems.
-axe (webkit): 12 screens checked, 0 problems.
-axe (webkit): 44 console screens checked, 0 problems.
-score: 12 of 12 scenarios; 0 of 600 commands ran twice with reserve once.
+axe (Safari 27.2): 30 screens checked, 0 problems.
 ```
 
-One job fails: `request-gateway-live`. Request's public gateway answers HTTP 522, and so did its
-mainnet gateway when this was probed. No other address is in Request's documentation. The step is
-the same as before, in its own job. It is not marked optional, so the run is red until Request's
-server answers. The `verify` job runs the same assertions with `npm run mcp:e2e:offline`.
+On `3e2cee1` it did not start: "The job was not acquired by Runner of type hosted", GitHub had no free
+macOS machine. Since `9020785` the console changed only in its stated test count.
+
+One job fails each time: `request-gateway-live`. Request's public gateway answers HTTP 522. The step is
+not marked optional, so the run is red until Request's server answers. The `verify` job runs the same
+assertions with `npm run mcp:e2e:offline`.
 
 ### Not clean, and not run
 
