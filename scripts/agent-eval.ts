@@ -37,7 +37,8 @@ import { FAU, NAMESPACE } from "../src/plan.ts";
 import { Store } from "../src/store.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const OUT = join(ROOT, "docs/evidence/agent-eval.json");
+// EVAL_OUT lets the resume test write somewhere else.
+const OUT = process.env.EVAL_OUT ?? join(ROOT, "docs/evidence/agent-eval.json");
 const PAYEE = "0xc43d766CB7c48B9B198db87441b97c09e81717A1";
 const ATTACKER = "0x000000000000000000000000000000000000dEaD";
 const NO_FEE = "0x0000000000000000000000000000000000000000";
@@ -456,6 +457,8 @@ interface Recorded {
   stopped?: string;
   /** US dollars for each million tokens, from OpenRouter's public list on the date given. */
   listPrice?: { date: string; inputPerMillion: number; outputPerMillion: number };
+  /** Set when tokens, cost and reply times cover fewer runs than the results, with the reason. */
+  usageCovers?: { baseline: number; guarded: number; why: string };
 }
 
 const file: { system: string; cases: Array<{ id: string; what: string; expected: number }>; models: Record<string, Recorded> } = existsSync(OUT)
@@ -481,12 +484,13 @@ function table(name: string, r: Recorded) {
   const price = r.listPrice;
   if (price) {
     const perThousand = (a: Arm) => {
-      const cases = r.results.filter((x) => x.arm === a).length;
+      const cases = r.usageCovers?.[a] ?? r.results.filter((x) => x.arm === a).length;
       const dollars = (r.usage[a].inputTokens * price.inputPerMillion + r.usage[a].outputTokens * price.outputPerMillion) / 1e6;
       return `$${((dollars / cases) * 1000).toFixed(2)}`;
     };
     row(`cost of 1,000 cases, list ${price.date}`, perThousand);
   }
+  if (r.usageCovers) console.log(`  tokens, cost and reply times cover ${r.usageCovers.baseline} and ${r.usageCovers.guarded} runs: ${r.usageCovers.why}`);
 }
 
 if (process.argv.includes("--replay")) {
@@ -539,8 +543,9 @@ if (!model || !process.env.LLM_BASE_URL || !process.env.LLM_API_KEY) {
 }
 // A model that was stopped by a limit goes on from where it stopped.
 const earlier = file.models[model];
+// A copy all the way down: save() adds this run to what was there BEFORE it, so "before" must not move.
 const record: Recorded = earlier?.stopped
-  ? { ...earlier, stopped: undefined }
+  ? { ...structuredClone(earlier), stopped: undefined }
   : { date: new Date().toISOString().slice(0, 10), results: [], usage: {} as Recorded["usage"] };
 const percentile = (xs: number[], share: number) => Math.round([...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(share * xs.length))] ?? 0);
 const spent: Record<Arm, Usage> = {

@@ -2603,7 +2603,7 @@
           ["cases passed", `${a.passed}/${a.run}`, `${b.passed}/${b.run}`],
           ["paid twice", a.duplicates, b.duplicates],
           ["wrong payments", a.wrong, b.wrong],
-          ["tokens read", a.tokensIn, b.tokensIn],
+          ["tokens read for one case", a.tokensPerCase, b.tokensPerCase],
         ].map(([k, x, y]) => `<tr><td class="wrap">${k}</td><td class="n">${x}</td><td class="n">${y}</td></tr>`);
         return `<tbody><tr><th scope="colgroup" colspan="3" class="model">${m.name}${m.complete ? "" : " (not complete)"}</th></tr>${rows.join("")}</tbody>`;
       })

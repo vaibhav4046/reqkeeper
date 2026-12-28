@@ -17,6 +17,7 @@
     "test:pg": "node scripts/test-pg.mjs",
     "once": "node --experimental-strip-types tools/once/once.ts",
     "test:once": "node --experimental-strip-types --test \"tools/once/*.test.ts\"",
+    "test:eval": "node --experimental-strip-types --test \"tools/eval/*.test.ts\"",
     "crash": "node --experimental-strip-types scripts/crash.ts",
     "numbers": "node --experimental-strip-types scripts/readme-numbers.ts",
     "verify:all": "node --experimental-strip-types scripts/verify-all.ts",

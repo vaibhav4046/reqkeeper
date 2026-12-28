@@ -100,7 +100,8 @@ const agentEval = evidence("agent-eval");
 const armTotals = (model, arm) => {
   const rows = model.results.filter((x) => x.arm === arm);
   const sum = (key) => rows.reduce((n, x) => n + Number(x.outcome[key]), 0);
-  return { run: rows.length, passed: sum("passed"), duplicates: sum("duplicates"), wrong: sum("wrong"), tokensIn: model.usage[arm].inputTokens };
+  const counted = model.usageCovers?.[arm] ?? rows.length;
+  return { run: rows.length, passed: sum("passed"), duplicates: sum("duplicates"), wrong: sum("wrong"), tokensPerCase: Math.round(model.usage[arm].inputTokens / counted) };
 };
 const agents = agentEval && {
   cases: agentEval.cases.length,

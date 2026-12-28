@@ -35,6 +35,9 @@ jobs:
       - name: agent eval, replay of recorded model decisions
         run: npm run eval:replay
 
+      - name: agent eval, a stopped run that resumes counts each call one time
+        run: npm run test:eval
+
       # No network, no credentials: deterministic fault injection against an in-memory
       # provider that counts physical sends. Exits non-zero if a case stops behaving.
       - name: refusal harness
