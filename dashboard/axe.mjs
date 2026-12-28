@@ -7,7 +7,8 @@ import { chromium } from "playwright";
 
 const [url = "http://127.0.0.1:8200", screenshot] = process.argv.slice(2);
 // AXE_CHANNEL=chrome or msedge uses an installed browser instead of Playwright's own.
-const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL });
+// AXE_CHROMIUM=/path/to/chrome does the same with one browser binary.
+const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM });
 const problems = [];
 let screens = 0;
 

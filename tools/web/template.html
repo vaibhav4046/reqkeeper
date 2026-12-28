@@ -71,6 +71,15 @@
   a:hover { text-decoration: underline; }
   :focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
   button { font: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  /* A link inside a sentence needs more than colour to be found. */
+  p a { text-decoration: underline; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .skip {
+    position: absolute; left: 8px; top: -60px; z-index: 40; background: var(--signal);
+    color: var(--bg); border: 0; padding: 8px 12px; font-weight: 700;
+  }
+  .skip:focus-visible { top: 8px; }
 
   .px { font-family: var(--pixel); letter-spacing: .04em; }
 
@@ -124,6 +133,9 @@
   nav button .dot { width: 5px; height: 5px; background: currentColor; flex: none; }
   .rail-foot { margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; }
   .rail-foot div + div { margin-top: 5px; }
+  .rail-foot a, .rail-foot button { display: inline-block; min-height: 24px; line-height: 24px; }
+  .rail-foot button { background: none; border: 1px solid var(--line); color: var(--dim); font-size: 11px; line-height: 1; padding: 0 8px; }
+  .rail-foot button:hover { color: var(--signal); border-color: var(--signal); }
 
   /* --- top status strip -------------------------------------------------- */
   .strip {
@@ -243,6 +255,7 @@
   .stat.stat-crystallized {
     animation: statFlash 0.55s ease-out;
   }
+  .stat:is(.stat-active, .stat-crystallized) .k { color: var(--text); }
   .stat.stat-verified {
     border-bottom: 2px solid rgba(53, 240, 160, 0.45);
   }
@@ -326,7 +339,7 @@
   .chip[aria-pressed="true"] { background: var(--signal); color: var(--bg); border-color: var(--signal); font-weight: 700; }
   input[type="search"] {
     background: var(--panel); border: 1px solid var(--line); color: var(--text);
-    padding: 5px 10px; font: inherit; font-size: 11px; min-width: 190px;
+    padding: 5px 10px; font: inherit; font-size: 11px; width: min(100%, 260px);
   }
   input[type="search"]::placeholder { color: var(--faint); }
 
@@ -349,6 +362,8 @@
   tbody tr:hover td { background: var(--panel-2); }
   tbody tr[aria-selected="true"] td { background: rgba(53,240,160,.08); }
   tbody tr[aria-selected="true"] td:first-child { box-shadow: inset 2px 0 0 var(--signal); }
+  /* The quiet grey is 4.31:1 on the selected tint, so it steps up one there. */
+  tbody tr[aria-selected="true"] :is(.mut, .tag.test) { color: var(--dim); }
   td.n { text-align: right; font-variant-numeric: tabular-nums; }
 
   .tag { font-size: 11px; padding: 2px 6px; border: 1px solid currentColor; }
@@ -380,6 +395,11 @@
   .runbar button.go { background: var(--signal); color: var(--bg); border: 0; padding: 7px 15px; font-size: 11px; font-weight: 700; }
   .runbar button.go:disabled { background: var(--line-2); color: var(--faint); }
   .runbar button.ghost { background: none; color: var(--dim); border: 1px solid var(--line); padding: 7px 13px; font-size: 11px; }
+  .runbar button.go:hover:not(:disabled) { box-shadow: 0 0 12px rgba(53, 240, 160, .45); }
+  .runbar button.ghost:hover:not(:disabled) { color: var(--signal); border-color: var(--signal); }
+  .runbar button.ghost:disabled { border-style: dashed; }
+  input[type="search"]:hover { border-color: var(--line-2); }
+  button.portal-card, a.portal-card { text-align: left; }
 
   .meter { height: 3px; background: var(--line); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--signal); width: 0; transition: width .35s steps(6,end); }
@@ -431,32 +451,30 @@
   .pstep .id { font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
   .pstep .note { color: var(--faint); font-size: 11px; margin-top: 3px; }
   td.wrap { white-space: normal; min-width: 180px; }
+  td.empty span { display: inline-block; max-width: 15rem; white-space: normal; }
+  td.empty { text-align: left; }
+  /* Three long columns do not fit a phone, and the result was the column scrolled out of sight. */
+  @media (max-width: 560px) {
+    #cmds, #cmds tbody, #cmds tr, #cmds td { display: block; width: 100%; }
+    #cmds thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #cmds tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    #cmds td { min-width: 0; border-bottom: 0; padding: 3px 11px; }
+  }
 
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important } }
+  /* The same, for a reader who pressed "Pause motion". */
+  html.still *, html.still *::before, html.still *::after { animation: none !important; transition: none !important; }
   @media (max-width: 760px) {
     /* minmax(0,1fr): a bare 1fr track has min-width auto, so one wide child in main widened the
        page to 548px and it scrolled sideways. The .g2 grid already used the idiom. */
     .app { grid-template-columns: minmax(0, 1fr) }
-    /* The nav is a tab strip at the top on a phone, not a column and not a footer.
-       Three attempts live in this comment because each fixed the previous one's damage. Stacked,
-       the mark plus six nav items ate roughly 400px before the first sentence about what this is
-       -- the one thing a stranger needs in the first five seconds, below the fold. `order: 2` on
-       the aside fixed that by moving the nav BELOW `main`, and `main` is the entire console: the
-       navigation landed after every section, so reaching it meant scrolling the whole page, and
-       visual order stopped matching tab order, which is the part a keyboard or screen-reader user
-       pays for.
-       A one-line horizontal strip costs about 40px and keeps source order, visual order and tab
-       order the same thing. It scrolls sideways rather than wrapping, so six items stay one row
-       at 320px. */
+    /* On a phone the nav is a block of tabs above the content, in source order, so visual order
+       and tab order stay the same. It wraps: a one-line strip with a hidden scrollbar showed
+       three of seven views at 320px and gave no sign of the other four. */
     aside { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center }
-    nav {
-      flex-direction: row; flex-wrap: nowrap; padding: 6px 8px; width: 100%;
-      overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
-      border-top: 1px solid var(--line);
-    }
-    nav::-webkit-scrollbar { display: none }
-    /* `width: auto`: the base rule says 100%, and six tabs each claiming the strip's full width
-       made a 3,211px row with one tab visible and the scrollbar hidden. Measured at 375px. */
+    nav { flex-direction: row; flex-wrap: wrap; padding: 6px 8px; width: 100%; border-top: 1px solid var(--line); }
+    /* `width: auto`: the base rule says 100%, and seven tabs each claiming the full width
+       made a 3,211px row with one tab visible. Measured at 375px. */
     nav button { flex: none; width: auto; border-left: 0; border-bottom: 2px solid transparent; padding: 7px 10px }
     nav button[aria-current="true"] { border-left-color: transparent; border-bottom-color: var(--signal) }
     /* A phone-sized mark. The desktop one is 136x120 and pushed the first sentence about what
@@ -464,7 +482,8 @@
        place. The art survives at 48px because it is drawn as pixels. */
     .brand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
     .brand .sub { display: none }
-    .brand .dino-pet-card { width: 100%; margin: 8px 0 0; min-width: 0; box-sizing: border-box; }
+    /* The fact card repeats the counters below it, and it pushed the content off a phone screen. */
+    .brand .dino-pet-card { display: none }
     .mark-wrap { margin: 0; width: 54px; height: 48px }
     .rail-foot { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; width: 100%; padding: 6px 10px; border-top: 1px solid var(--line); font-size: 11px }
     .rail-foot div + div { margin-top: 0 }
@@ -544,9 +563,9 @@
   }
   .vault-box header {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    font-size: clamp(7.5px, 1.6vw, 9px); color: var(--faint); border-bottom: 1px solid var(--line);
-    padding-bottom: 8px; margin-bottom: 8px; font-family: var(--pixel);
-    white-space: nowrap; overflow: hidden;
+    font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line);
+    padding-bottom: 8px; margin-bottom: 8px; font-family: var(--mono);
+    flex-wrap: wrap;
   }
   .vault-box header > span:first-child {
     flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px;
@@ -569,14 +588,11 @@
   .vault-hud {
     position: absolute; bottom: 8px; left: 8px; right: 8px;
     display: flex; justify-content: space-between; align-items: center; gap: 6px;
-    font-size: clamp(6.5px, 1.4vw, 8px);
-    color: var(--faint); pointer-events: none; font-family: var(--pixel);
+    font-size: 11px; flex-wrap: wrap;
+    color: var(--faint); pointer-events: none; font-family: var(--mono);
     background: rgba(5, 8, 10, 0.92); padding: 5px 8px; border: 1px solid var(--line);
-    white-space: nowrap; overflow: hidden;
   }
-  .vault-hud span {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-  }
+  .vault-hud span { min-width: 0; }
   .vault-modes {
     display: flex; gap: 4px; margin-top: 8px; align-items: center; flex-wrap: wrap;
   }
@@ -648,6 +664,11 @@
     font-family: var(--mono); font-size: 11px; color: var(--faint);
     border-top: 1px solid rgba(53, 240, 160, 0.12); padding-top: 5px; gap: 4px;
   }
+  .dino-foot button {
+    background: none; border: 1px solid var(--line); color: var(--faint); font-size: 11px;
+    min-height: 24px; padding: 0 6px; flex: none;
+  }
+  .dino-foot button:hover { color: var(--signal); border-color: var(--signal); }
   .dino-foot .d-foot-lbl {
     color: var(--signal); font-size: 11px; letter-spacing: .04em; white-space: nowrap;
   }
@@ -661,10 +682,10 @@
   .l-sec-head h2 { font-family: var(--pixel); font-size: 11px; color: var(--signal); margin: 0 0 6px; letter-spacing: .08em; }
   .l-sec-head p { font-size: 12px; color: var(--dim); margin: 0; }
 
-  .kpi-row {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 10px; margin-top: 14px;
-  }
+  /* Six counters: whole rows of three or two, never five and one left over. */
+  .kpi-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  @media (max-width: 480px) { .kpi-row { grid-template-columns: minmax(0, 1fr) } }
   .kpi-card {
     background: var(--panel); border: 1px solid var(--line);
     padding: 12px 14px; border-left: 2px solid var(--signal);
@@ -694,7 +715,7 @@
 
   /* 5-Layer Pipeline */
   .pipe-row {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 10px; margin-top: 14px;
   }
   .pipe-card {
@@ -782,6 +803,7 @@
 
 <div class="app">
   <aside>
+    <button type="button" class="skip" id="skip">Skip to content</button>
     <div class="brand">
       <div class="mark-wrap"><canvas id="mark" class="mark" width="34" height="30" role="img"
         aria-label="ReqKeeper: a pixel tyrannosaur holding a coin, its tail breaking into loose pixels"></canvas></div>
@@ -799,7 +821,7 @@
         </div>
         <div class="dino-foot">
           <span class="d-foot-lbl">VERIFIED PROOFS</span>
-          <span id="dino-fact-idx">1/7</span>
+          <button type="button"><span class="sr">Next fact </span><span id="dino-fact-idx">1/7</span> &#9656;</button>
         </div>
       </div>
     </div>
@@ -817,11 +839,14 @@
       <div id="foot-run"></div>
       <div><a href="https://github.com/vaibhav4046/reqkeeper" target="_blank" rel="noopener">SOURCE ↗</a></div>
       <div><a href="https://github.com/vaibhav4046/reqkeeper/blob/main/docs/SUBMISSION.md" target="_blank" rel="noopener">SUBMISSION ↗</a></div>
+      <div><button type="button" id="motion">Pause motion</button></div>
     </div>
   </aside>
 
-  <main>
-    <div class="strip" id="strip"></div>
+  <main id="main">
+    <noscript><p class="empty">This console needs JavaScript. The same evidence is in docs/evidence/ in the repository.</p></noscript>
+    <p class="sr" role="status" id="announce"></p>
+    <div class="strip" id="strip" tabindex="0" role="region" aria-label="Key numbers, scrolls"></div>
 
     <!-- landing -->
     <section class="view v-landing" id="v-landing">
@@ -830,7 +855,7 @@
         <div class="badge-row">
           <div class="badge-glow"><span class="pulse-dot"></span>DORAHACKS KEEPERHUB HACKATHON 2026 // AGENT ECONOMY</div>
           <div class="badge-tag">SEPOLIA TESTNET · 11155111</div>
-          <div class="badge-tag">STATUS: 739/739 TESTS PASSING</div>
+          <div class="badge-tag"><span>STATUS: <span id="badge-tests">739/739</span> TESTS PASSING</span></div>
           <div class="badge-tag">0 DUP / 50 WORKERS</div>
         </div>
 
@@ -853,7 +878,7 @@
           <div class="vault-box">
             <header>
               <span style="display:inline-flex;align-items:center;gap:6px">
-                <svg aria-label="KeeperHub Logo" viewBox="0 0 318 500" width="13" height="19" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle">
+                <svg role="img" aria-label="KeeperHub Logo" viewBox="0 0 318 500" width="13" height="19" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle">
                   <path d="M317.77 204.279H226.98V295.069H317.77V204.279Z" fill="#00FF4F"></path>
                   <path d="M204.28 90.79V0H113.49V90.79C113.456 120.879 101.488 149.725 80.2115 171.002C58.9355 192.278 30.0889 204.246 0 204.28V295.07C30.0889 295.104 58.9355 307.072 80.2115 328.348C101.488 349.625 113.456 378.471 113.49 408.56V499.35H204.28V408.56C204.28 378.075 197.445 347.977 184.279 320.482C171.113 292.987 151.95 268.793 128.2 249.68C151.948 230.563 171.109 206.367 184.275 178.871C197.441 151.374 204.277 121.276 204.28 90.79Z" fill="#00FF4F"></path>
                 </svg>
@@ -862,17 +887,17 @@
               <span id="vault-telemetry">CALLDATA GATE // 0 GAS</span>
             </header>
             <div class="vault-canvas-wrap" id="vault-canvas-box">
-              <canvas id="vault3d" width="600" height="300" aria-label="Interactive Settlement Architecture: ReqKeeper deterministic safety layer around KeeperHub execution"></canvas>
+              <canvas id="vault3d" width="600" height="300" role="img" aria-label="Interactive Settlement Architecture: ReqKeeper deterministic safety layer around KeeperHub execution"></canvas>
               <div class="vault-hud">
                 <span id="vault-hud-left">DRAG &middot; CLICK TO RUN</span>
                 <span id="vault-hud-right">GATE: 0 GAS &middot; 0 DUP</span>
               </div>
             </div>
             <div class="vault-modes" id="vault-modes">
-              <button class="vmode-btn active" data-mode="flow" type="button">FLOW</button>
-              <button class="vmode-btn" data-mode="gate" type="button">GATE</button>
-              <button class="vmode-btn" data-mode="keeperhub" type="button">KEEPERHUB</button>
-              <button class="vmode-btn" data-mode="vault" type="button">REQ VAULT</button>
+              <button class="vmode-btn active" data-mode="flow" type="button" aria-pressed="true">FLOW</button>
+              <button class="vmode-btn" data-mode="gate" type="button" aria-pressed="false">GATE</button>
+              <button class="vmode-btn" data-mode="keeperhub" type="button" aria-pressed="false">KEEPERHUB</button>
+              <button class="vmode-btn" data-mode="vault" type="button" aria-pressed="false">REQ VAULT</button>
               <button class="vmode-btn pulse-trigger" id="btn-pulse-exec" type="button">&#9889; DISPATCH</button>
               <button class="vmode-btn pulse-refuse" id="btn-pulse-refuse" type="button">&#10005; SIM REPLAY</button>
             </div>
@@ -884,7 +909,7 @@
           <div class="kpi-card">
             <div class="k-num" id="land-kpi-tests">739/739</div>
             <div class="k-lbl">Tests Passing</div>
-            <div class="k-sub">142 suites · all green</div>
+            <div class="k-sub" id="land-kpi-suites">142 suites · all green</div>
           </div>
           <div class="kpi-card">
             <div class="k-num" id="land-kpi-race">0 DUP</div>
@@ -907,9 +932,9 @@
             <div class="k-sub">Real transactions on Sepolia testnet</div>
           </div>
           <div class="kpi-card">
-            <div class="k-num">24H &infin;</div>
-            <div class="k-lbl">Expiry Bug Fixed</div>
-            <div class="k-sub">Keys no longer expire after 24 hours</div>
+            <div class="k-num">#2372</div>
+            <div class="k-lbl">Upstream Pull Request</div>
+            <div class="k-sub">Release a key only after a definite failure</div>
           </div>
         </div>
       </div>
@@ -980,7 +1005,7 @@
       <div class="l-sec">
         <div class="l-sec-head">
           <h2>RUN IT YOURSELF</h2>
-          <p>Click a command to see real output, or copy it to run locally. No credentials needed.</p>
+          <p>Each tab shows results that this page was built from. Copy the command to get your own. No credentials needed.</p>
         </div>
 
         <div class="term-wrap">
@@ -997,19 +1022,19 @@
               <button type="button" id="term-copy-btn">copy</button>
             </div>
           </div>
-          <div class="term-screen" id="term-output"></div>
+          <div class="term-screen" id="term-output" tabindex="0" role="region" aria-label="Command results"></div>
         </div>
       </div>
 
       <!-- bounty track PR #2372 callout -->
       <div class="l-sec">
         <div class="manifesto-box" style="border-left-color:var(--signal)">
-          <div class="m-title" style="color:var(--signal)">UPSTREAM BUG FIX · KEEPERHUB PR #2372</div>
+          <div class="m-title" style="color:var(--signal)">UPSTREAM PULL REQUEST · KEEPERHUB #2372</div>
           <p style="margin:0 0 10px;font-size:12.5px;color:var(--text)">
-            <strong>Bug found and fixed: idempotency key stays locked after failures</strong> (<a href="https://github.com/KeeperHub/keeperhub/pull/2372" target="_blank" rel="noopener">PR #2372</a>, resolving <a href="https://github.com/KeeperHub/keeperhub/issues/1840" target="_blank" rel="noopener">Issue #1840</a>).
+            <strong>Proposed fix: a reused idempotency key replayed a cached failure</strong> (<a href="https://github.com/KeeperHub/keeperhub/pull/2372" target="_blank" rel="noopener">PR #2372</a>, for <a href="https://github.com/KeeperHub/keeperhub/issues/1840" target="_blank" rel="noopener">Issue #1840</a>).
           </p>
           <div style="font-size:12px;color:var(--dim);line-height:1.6">
-            When a transaction failed permanently (out of gas, contract revert), KeeperHub locked the idempotency key forever — blocking any retry. Our PR releases the key on terminal failures while keeping duplicate protection intact. 17 unit tests pass.
+            A retry with the same key could not succeed. The pull request releases the key after a definite failure only. An execution that may have landed stays unconfirmed, so a retry cannot send it twice. This page does not know if the pull request was merged.
           </div>
         </div>
       </div>
@@ -1022,59 +1047,59 @@
         </div>
 
         <div class="portal-grid">
-          <div class="portal-card" data-goto="proof">
+          <a class="portal-card" href="#proof" data-goto="proof">
             <div class="pc-top">
               <span class="pc-title">01 / PROOFS</span>
               <span class="tag ok">RECORDED</span>
             </div>
             <div class="pc-desc">See 50 workers race on 1 invoice with 0 duplicates, plus crash recovery logs.</div>
             <div class="pc-foot">Open Proofs &rarr;</div>
-          </div>
+          </a>
 
-          <div class="portal-card" data-goto="dash">
+          <a class="portal-card" href="#dash" data-goto="dash">
             <div class="pc-top">
               <span class="pc-title">02 / OVERVIEW</span>
               <span class="tag ok">83 ROWS</span>
             </div>
             <div class="pc-desc">Charts and breakdown of all 83 recorded rows and real settlement transactions.</div>
             <div class="pc-foot">Open Overview &rarr;</div>
-          </div>
+          </a>
 
-          <div class="portal-card" data-goto="obl">
+          <a class="portal-card" href="#obl" data-goto="obl">
             <div class="pc-top">
               <span class="pc-title">03 / OBLIGATIONS</span>
               <span class="tag ok">SEARCHABLE</span>
             </div>
             <div class="pc-desc">Searchable table of all 83 Sepolia obligations and 30 test cases.</div>
             <div class="pc-foot">Open Obligations &rarr;</div>
-          </div>
+          </a>
 
-          <div class="portal-card" data-goto="flow">
+          <a class="portal-card" href="#flow" data-goto="flow">
             <div class="pc-top">
               <span class="pc-title">04 / SIMULATOR</span>
               <span class="tag ok">INTERACTIVE</span>
             </div>
             <div class="pc-desc">Step-by-step interactive replay showing 1 send on first try, 0 sends on retry.</div>
             <div class="pc-foot">Open Simulator &rarr;</div>
-          </div>
+          </a>
 
-          <div class="portal-card" data-goto="surf">
+          <a class="portal-card" href="#surf" data-goto="surf">
             <div class="pc-top">
               <span class="pc-title">05 / KEEPERHUB SURFACES</span>
               <span class="tag ok">REST + MCP</span>
             </div>
             <div class="pc-desc">Direct comparison of KeeperHub REST API vs MCP server.</div>
             <div class="pc-foot">Open Surfaces &rarr;</div>
-          </div>
+          </a>
 
-          <div class="portal-card" data-goto="verify">
+          <a class="portal-card" href="#verify" data-goto="verify">
             <div class="pc-top">
               <span class="pc-title">06 / VERIFY LOCALLY</span>
               <span class="tag ok">11 CHECKS</span>
             </div>
             <div class="pc-desc">Commands you can run locally to check every proof yourself. Zero API keys needed.</div>
             <div class="pc-foot">Open Verify &rarr;</div>
-          </div>
+          </a>
         </div>
       </div>
     </section>
@@ -1114,7 +1139,7 @@
           <header>Payments via REST &amp; MCP<span class="mut" id="surf2-src"></span></header>
           <div class="body">
             <dl class="kv" id="surf2-kv"></dl>
-            <div class="tw" style="max-height:none;margin-top:12px"><table id="mcpset"><thead><tr>
+            <div class="tw" tabindex="0" role="region" aria-label="Payments through MCP, scrolls" style="max-height:none;margin-top:12px"><table id="mcpset"><thead><tr>
               <th>Obligation</th><th>KeeperHub execution</th><th>Transaction</th><th class="n">Block</th><th class="n">Sends</th>
             </tr></thead><tbody></tbody></table></div>
             <p class="honest" id="surf2-honest"></p>
@@ -1149,7 +1174,7 @@
       <div class="grid g3" style="margin-top:12px">
         <div class="card" style="grid-column:1/-1">
           <header>Recent settlements<span class="mut">select a row to inspect</span></header>
-          <div class="tw" style="max-height:34vh"><table id="recent" role="grid" aria-label="Recent settlements; move with the arrow keys, press Enter or Space to inspect a row"><thead><tr>
+          <div class="tw" tabindex="0" role="region" aria-label="Recent settlements, scrolls" style="max-height:34vh"><table id="recent" role="grid" aria-label="Recent settlements; move with the arrow keys, press Enter or Space to inspect a row"><thead><tr>
             <th>Row</th><th>Obligation</th><th>Result</th><th class="n">Sends</th><th>Transaction</th><th>Provenance</th>
           </tr></thead><tbody></tbody></table></div>
         </div>
@@ -1163,13 +1188,13 @@
         <div>
           <div class="toolbar" id="chips"></div>
           <input type="search" id="q" placeholder="Search by ID, scenario, hash…" aria-label="Filter rows">
-          <div class="tw" style="margin-top:10px"><table id="rows" role="grid" aria-label="Obligations; move with the arrow keys, press Enter or Space to select a row"><thead><tr>
+          <div class="tw" tabindex="0" role="region" aria-label="Obligation list, scrolls" style="margin-top:10px"><table id="rows" role="grid" aria-label="Obligations; move with the arrow keys, press Enter or Space to select a row"><thead><tr>
             <th>Row</th><th>Scenario</th><th>Result</th><th class="n">Sends</th><th>Pre-write</th><th>Provenance</th>
           </tr></thead><tbody></tbody></table></div>
         </div>
         <div class="card" id="detail">
           <header>Inspector</header>
-          <div class="body kv" id="detail-body"><div class="empty">Select a row.</div></div>
+          <div class="body" id="detail-body"><div class="empty">Select a row to see its facts: click it, or use the arrow keys and Enter.</div></div>
         </div>
       </div>
     </section>
@@ -1204,7 +1229,7 @@
       <div class="grid g3" style="margin-top:12px">
         <div class="card" style="grid-column:1/-1">
           <header>Platform behaviour discovered through testing</header>
-          <div class="tw" style="max-height:none"><table id="findings"><thead><tr>
+          <div class="tw" tabindex="0" role="region" aria-label="Platform behaviour, scrolls" style="max-height:none"><table id="findings"><thead><tr>
             <th>Surface</th><th>Observed</th><th>Handled by</th>
           </tr></thead><tbody></tbody></table></div>
         </div>
@@ -1214,7 +1239,7 @@
     <!-- verify -->
     <section class="view" id="v-verify" hidden>
       <div class="h"><h1>VERIFY</h1><span>Run these commands in your terminal. No credentials needed.</span></div>
-      <div class="tw" style="max-height:none"><table id="cmds"><thead><tr>
+      <div class="tw" tabindex="0" role="region" aria-label="Commands, scrolls" style="max-height:none"><table id="cmds"><thead><tr>
         <th>Command</th><th>What it proves</th><th>Recorded result</th>
       </tr></thead><tbody></tbody></table></div>
       <p class="mut" id="cmds-note" style="margin-top:10px"></p>
@@ -1224,7 +1249,20 @@
 
 <script>
   const D = JSON.parse(document.getElementById("reqkeeper-data").textContent);
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Motion stops for a system setting, or for the "Pause motion" button (WCAG 2.2.2).
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let paused = false;
+  try { paused = localStorage.getItem("rk-motion") === "paused"; } catch {}
+  const still = reducedMotion || paused;
+  if (still) document.documentElement.classList.add("still");
+  const motion = document.getElementById("motion");
+  motion.hidden = reducedMotion;
+  motion.textContent = paused ? "Play motion" : "Pause motion";
+  motion.addEventListener("click", () => {
+    try { localStorage.setItem("rk-motion", paused ? "playing" : "paused"); } catch {}
+    location.reload();
+  });
+  const announce = (text) => { document.getElementById("announce").textContent = text; };
 
   // ---- the mark ----------------------------------------------------------
   //
@@ -1321,6 +1359,7 @@
     if (still) {
       draw(order.length, 0);
       if (word) word.textContent = "REQKEEPER";
+      queueMicrotask(initDinoPet); // after DINO_FACTS below exists
       return;
     }
 
@@ -1415,7 +1454,7 @@
       statId: "land-kpi-expiry",
     },
     {
-      text: "Upstream PR #2372 fixes KeeperHub 24-hour key expiry bug.",
+      text: "Upstream PR #2372 proposes: release a key only after a definite failure.",
       statId: null,
     }
   ];
@@ -1438,6 +1477,11 @@
     const elIdx = document.getElementById("dino-fact-idx");
     if (elIdx) elIdx.textContent = `${dinoIdx + 1}/${DINO_FACTS.length}`;
     if (!elText) return;
+
+    if (still) {
+      elText.textContent = item.text;
+      return;
+    }
 
     if (item.statId) {
       const target = document.getElementById(item.statId);
@@ -1657,7 +1701,7 @@
       "Sepolia #11155111 intact · 38/38 settled",
       "Calldata gate armed: 0 gas wasted",
       "KeeperHub execution confirmed",
-      "24h cache expiry bug fixed upstream",
+      "PR #2372 proposed to KeeperHub",
       "739/739 tests passing across 142 suites",
       "50 workers raced · 0 duplicate sends",
       "Roving tabindex synced · keyboard ready",
@@ -1692,6 +1736,15 @@
     }
 
     if (still) {
+      // Nothing to patrol when nothing moves, so these two are decoration, not buttons.
+      for (const x of [pet, petDock]) {
+        x.removeAttribute("role");
+        x.removeAttribute("tabindex");
+        x.removeAttribute("aria-label");
+        x.removeAttribute("title");
+        x.setAttribute("aria-hidden", "true");
+        x.style.cursor = "default";
+      }
       pet.className = "strip-pet pet-idle pet-sonar";
       const perchX = getPerchX();
       pet.style.transform = `translate3d(${perchX}px, 0, 0)`;
@@ -1829,8 +1882,14 @@
       isBusy = false;
     }
 
-    pet.addEventListener("click", triggerPatrol);
-    petDock?.addEventListener("click", triggerPatrol);
+    for (const x of [pet, petDock]) {
+      x.addEventListener("click", triggerPatrol);
+      x.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        triggerPatrol();
+      });
+    }
 
     writeAll();
   }
@@ -1961,7 +2020,7 @@
         <td>${modeTag(r)}</td></tr>`,
           )
           .join("")
-      : '<tr><td colspan="6" class="empty">No rows match.</td></tr>';
+      : '<tr><td colspan="6" class="empty"><span>No rows match. Clear the search, or select “all”.</span></td></tr>';
     rove(el("rows"), null, held);
   }
 
@@ -1995,7 +2054,12 @@
   /** One activation path for pointer and keyboard, so the two cannot drift apart. */
   function activate(table, id, byKey) {
     inspect(id);
-    if (table !== "recent") return;
+    announce(`Row ${id} is in the inspector.`);
+    if (table !== "recent") {
+      // On a narrow screen the inspector is under the table, out of sight after a tap.
+      if (!byKey && matchMedia("(max-width: 1000px)").matches) el("detail").scrollIntoView({ block: "nearest" });
+      return;
+    }
     show("obl");
     // Activating an overview row hides the section that row lives in, which would drop focus
     // to the body. Hand it to the obligation the user just asked to see.
@@ -2006,7 +2070,8 @@
     const r = ALL.find((x) => x.case_id === id);
     if (!r) return;
     selected = id;
-    kv(el("detail-body"), [
+    el("detail-body").innerHTML = '<dl class="kv"></dl>';
+    kv(el("detail-body").firstChild, [
       ["row", r.case_id],
       ["provenance", r.mode === "RECORDED" ? `${modeTag(r)} run ${runDate}` : `${modeTag(r)} fixture harness`],
       ["scenario", r.scenario],
@@ -2121,12 +2186,18 @@
 
   function advance(to) {
     clearInterval(timer);
-    if (still) { at = to; renderFlow(); return; }
+    if (still) { at = to; renderFlow(); flowDone(); return; }
     timer = setInterval(() => {
-      if (at >= to) { clearInterval(timer); return; }
+      if (at >= to) { clearInterval(timer); flowDone(); return; }
       at++;
       renderFlow();
     }, 260);
+  }
+  // A button that disables itself drops the keyboard on the floor. Pick it up, and say what happened.
+  function flowDone() {
+    const f = document.activeElement;
+    if (!el("v-flow").hidden && (f === document.body || f?.disabled)) (el("again").disabled ? el("reset") : el("again")).focus();
+    announce(at >= 7 ? "Second dispatch refused. 0 sends." : "Settled. 1 send.");
   }
   el("run").addEventListener("click", () => { at = -1; advance(6); });
   el("again").addEventListener("click", () => advance(7));
@@ -2142,7 +2213,7 @@
     // script was renamed to probe:mcp. The check reads the built page as bytes, comments
     // included, so a dead command must not be spelled out in full anywhere in here either.
     ["Direct execution", "/api/execute/contract-call", "src/keeperhub.ts", "npm run verify:seam"],
-    ["MCP server", "app.keeperhub.com/mcp · 44 tools", "src/keeperhub-mcp.ts", "npm run probe:mcp"],
+    ["MCP server", "app.keeperhub.com/mcp", "src/keeperhub-mcp.ts", "npm run probe:mcp"],
     ["Audit trail", "get_direct_execution_status", "src/keeperhub-mcp.ts", "npm run probe:mcp"],
   ]
     .map(
@@ -2196,6 +2267,7 @@
     try {
       await navigator.clipboard.writeText(code.textContent);
       b.textContent = "copied";
+      announce("Copied.");
     } catch {
       const range = document.createRange();
       range.selectNodeContents(code);
@@ -2229,7 +2301,6 @@
       .join("");
 
     el("proof-prov").innerHTML =
-      `<span class="tag rec" title="a run that finished on ${raceDate}">RECORDED</span>` +
       '<span class="tag test">FIXTURE</span>' +
       `<span class="when">run ${raceDate} · counting KeeperHub fixture, no chain</span>` +
       cmd("npm run race");
@@ -2310,7 +2381,7 @@
     const totals = c.totals && typeof c.totals === "object" ? c.totals : {};
     el("crash-body").innerHTML = `<dl class="kv" id="crash-kv"></dl>`;
     kv(el("crash-kv"), [
-      ["provenance", `<span class="tag rec">RECORDED</span> ${String(c.mode ?? "").toLowerCase() || "mode not stated"}`],
+      ["provenance", `<span class="tag test">${String(c.mode ?? "mode not stated")}</span>`],
       ["run", String(c.generatedAt ?? "").slice(0, 10) || "—"],
       ...Object.entries(totals).map(([k, v]) => [
         spaced(k),
@@ -2515,6 +2586,8 @@
   // --- landing logic & 3D vault -------------------------------------------
   // Live KPI counters on the landing page derived directly from the evidence
   if (el("land-kpi-tests")) el("land-kpi-tests").textContent = `${D.tests}/${D.tests}`;
+  el("badge-tests").textContent = `${D.tests}/${D.tests}`;
+  el("land-kpi-suites").textContent = `${D.suites} suites · all green`;
   if (el("land-kpi-race") && R) el("land-kpi-race").textContent = `${R.totals.duplicates} DUP`;
   if (el("land-kpi-crash") && D.crash) el("land-kpi-crash").textContent = `${D.crash.totals?.reached ?? 9}/${D.crash.totals?.checkpoints ?? 9}`;
   if (el("land-kpi-sepolia")) el("land-kpi-sepolia").textContent = String(settled || 38);
@@ -2724,13 +2797,14 @@
       currentMode = btn.dataset.mode;
       for (const b of modesWrap.querySelectorAll("button[data-mode]")) {
         b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-pressed", String(b === btn));
       }
       playRetroBlip(520);
       if (currentMode === "gate") {
         if (hudLeft) hudLeft.textContent = "CALLDATA GATE: INSPECTING ZERO-DRIFT SPEC";
         if (hudRight) hudRight.textContent = "STATE: WYSIWYS ARMED";
       } else if (currentMode === "keeperhub") {
-        if (hudLeft) hudLeft.textContent = "KEEPERHUB: 7 YR INFRA · NONCE MGR · PRIVATE ROUTING";
+        if (hudLeft) hudLeft.textContent = "KEEPERHUB: SENDS THE CONTRACT CALL";
         if (hudRight) hudRight.textContent = "EXEC: DETERMINISTIC";
       } else if (currentMode === "vault") {
         if (hudLeft) hudLeft.textContent = "REQKEEPER: OBLIGATION STORE · SECP256K1 · NONCE 38";
@@ -2804,6 +2878,8 @@
     }
 
     function render(time) {
+      // Paused: draw the same still frame, unless the reader has just started a run.
+      if (still && !settleCycle.active && !refuseCycle.active) time = 0;
       const rect = container.getBoundingClientRect();
       const W = rect.width;
       const H = rect.height;
@@ -2811,9 +2887,9 @@
 
       const widthFactor = Math.min(1.0, Math.max(0.55, W / 580));
       const nodeSpread = 1.30 + 0.35 * widthFactor;
-      const labelFont = Math.max(6, Math.min(7.5, Math.round(5 + 2 * widthFactor)));
-      const subFont = Math.max(5, Math.min(6, Math.round(4 + 1.8 * widthFactor)));
-      const badgeFont = Math.max(5, Math.min(6.5, Math.round(4.5 + 1.8 * widthFactor)));
+      // Canvas text is drawn, so no style sheet and no checker sees its size: keep it at 11px.
+      const labelFont = 11, subFont = 11, badgeFont = 11;
+      const roomy = W >= 440; // the small second and third lines overlap on a phone
 
       // Mode Camera Interpolation
       let targetCamX = 0;
@@ -2880,7 +2956,7 @@
       for (let m = 0.2; m <= 0.8; m += 0.3) {
         const mx = conduitXStart + (conduitXEnd - conduitXStart) * m;
         const mp = project(mx, conduitYUpper + 0.05, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-        ctx.font = "6px monospace";
+        ctx.font = "11px monospace";
         ctx.fillStyle = "rgba(53, 240, 160, 0.5)";
         ctx.textAlign = "center";
         ctx.fillText(">", mp.x, mp.y);
@@ -2904,7 +2980,7 @@
       for (let m = 0.2; m <= 0.8; m += 0.3) {
         const mx = conduitXEnd - (conduitXEnd - conduitXStart) * m;
         const mp = project(mx, conduitYLower - 0.05, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-        ctx.font = "6px monospace";
+        ctx.font = "11px monospace";
         ctx.fillStyle = "rgba(0, 255, 79, 0.5)";
         ctx.textAlign = "center";
         ctx.fillText("<", mp.x, mp.y);
@@ -2974,14 +3050,14 @@
 
       // Labels on ReqKeeper (staggered at 0.64 top, -0.62 bottom)
       const rkLabel = project(rkX, 0.64, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText("REQKEEPER", rkLabel, `${labelFont}px 'Press Start 2P', monospace`, isSettledFlash ? "#00FF4F" : "#35F0A0");
+      drawPillText("REQKEEPER", rkLabel, `${labelFont}px 'JetBrains Mono', monospace`, isSettledFlash ? "#00FF4F" : "#35F0A0");
 
       const rkSub = project(rkX, 0.52, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText("NONCE 38", rkSub, `${subFont}px monospace`, "rgba(220, 234, 230, 0.75)");
+      if (roomy) drawPillText("NONCE 38", rkSub, `${subFont}px monospace`, "rgba(220, 234, 230, 0.75)");
 
       // Status Badge under ReqKeeper
       const rkBadge = project(rkX, -0.62, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText(isSettledFlash ? "[PAID]" : "[0 DUP]", rkBadge, `${badgeFont}px 'Press Start 2P', monospace`, isSettledFlash ? "#00FF4F" : "rgba(53, 240, 160, 0.9)");
+      if (roomy) drawPillText(isSettledFlash ? "[PAID]" : "[0 DUP]", rkBadge, `${badgeFont}px 'JetBrains Mono', monospace`, isSettledFlash ? "#00FF4F" : "rgba(53, 240, 160, 0.9)");
 
       // Proof Intake Funnel & Tiny Dino Pet
       const intakePt = project(rkX + 0.30, conduitYLower, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
@@ -3086,14 +3162,14 @@
 
       // Gate Labels (staggered HIGHER at 0.82 top, LOWER at -0.80 bottom so no horizontal collision)
       const gateLabel = project(0, 0.82, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText("CALLDATA GATE", gateLabel, `${labelFont}px 'Press Start 2P', monospace`, "rgba(220, 234, 230, 0.95)");
+      drawPillText("CALLDATA GATE", gateLabel, `${labelFont}px 'JetBrains Mono', monospace`, "rgba(220, 234, 230, 0.95)");
 
       const gateSub = project(0, -0.80, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
       let gateBadgeText = "[0 GAS]";
       if (gateState === "VERIFYING") gateBadgeText = "[CHECKING]";
       else if (gateState === "ACCEPTED") gateBadgeText = "[MATCH]";
       else if (gateState === "REFUSED") gateBadgeText = "[BLOCKED]";
-      drawPillText(gateBadgeText, gateSub, `${badgeFont}px 'Press Start 2P', monospace`, gateGlow);
+      if (roomy) drawPillText(gateBadgeText, gateSub, `${badgeFont}px 'JetBrains Mono', monospace`, gateGlow);
 
       // 4. Draw KeeperHub 3D Node (Right Node)
       const khX = nodeSpread;
@@ -3148,13 +3224,13 @@
 
       // KeeperHub Labels (staggered at 0.64 top, -0.62 bottom)
       const khLabel = project(khX, 0.64, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText("KEEPERHUB", khLabel, `${labelFont}px 'Press Start 2P', monospace`, "#00FF4F");
+      drawPillText("KEEPERHUB", khLabel, `${labelFont}px 'JetBrains Mono', monospace`, "#00FF4F");
 
       const khSub = project(khX, 0.52, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText("EXECUTOR", khSub, `${subFont}px monospace`, "rgba(0, 255, 79, 0.75)");
+      if (roomy) drawPillText("EXECUTOR", khSub, `${subFont}px monospace`, "rgba(0, 255, 79, 0.75)");
 
       const khBadge = project(khX, -0.62, 0, cosX, sinX, cosY, sinY, W, H, camX, camDist, fov);
-      drawPillText(isKhExecuting ? "[SENDING]" : "[SETTLED]", khBadge, `${badgeFont}px 'Press Start 2P', monospace`, "rgba(0, 255, 79, 0.9)");
+      if (roomy) drawPillText(isKhExecuting ? "[SENDING]" : "[SETTLED]", khBadge, `${badgeFont}px 'JetBrains Mono', monospace`, "rgba(0, 255, 79, 0.9)");
 
       // 5. Active Dispatched Settlement Pipeline Cycle
       if (settleCycle.active) {
@@ -3176,7 +3252,7 @@
           ctx.shadowBlur = 0;
 
           // Packet badge
-          drawPillText("[REQ 0x41b0]", { x: pt.x, y: pt.y - 9 }, "6px 'Press Start 2P', monospace", "#35F0A0");
+          drawPillText("[REQ 0x41b0]", { x: pt.x, y: pt.y - 9 }, "11px 'JetBrains Mono', monospace", "#35F0A0");
 
           if (settleCycle.progress >= 0.98) {
             settleCycle.phase = "verifying";
@@ -3221,7 +3297,7 @@
           ctx.fill();
           ctx.shadowBlur = 0;
 
-          drawPillText("[MATCH]", { x: pt.x, y: pt.y - 9 }, "6px 'Press Start 2P', monospace", "#00FF4F");
+          drawPillText("[MATCH]", { x: pt.x, y: pt.y - 9 }, "11px 'JetBrains Mono', monospace", "#00FF4F");
 
           if (settleCycle.progress >= 0.98) {
             settleCycle.phase = "executing";
@@ -3259,7 +3335,7 @@
           ctx.fill();
           ctx.shadowBlur = 0;
 
-          drawPillText("[PROOF]", { x: pt.x, y: pt.y + 13 }, "6px 'Press Start 2P', monospace", "#00FF4F");
+          drawPillText("[PROOF]", { x: pt.x, y: pt.y + 13 }, "11px 'JetBrains Mono', monospace", "#00FF4F");
 
           if (settleCycle.progress >= 0.98) {
             settleCycle.phase = "settled";
@@ -3305,7 +3381,7 @@
           ctx.fill();
           ctx.shadowBlur = 0;
 
-          drawPillText("[REPLAY]", { x: pt.x, y: pt.y - 9 }, "6px 'Press Start 2P', monospace", "#FF3B30");
+          drawPillText("[REPLAY]", { x: pt.x, y: pt.y - 9 }, "11px 'JetBrains Mono', monospace", "#FF3B30");
 
           if (refuseCycle.progress >= 0.94) {
             refuseCycle.phase = "refused";
@@ -3365,112 +3441,35 @@
 
   // --- interactive terminal simulator -------------------------------------
   (function initTerminalSimulator() {
+    // Every line below comes from the data this page was built from. Nothing is typed by hand.
+    const day = (x) => String(x ?? "").slice(0, 10);
+    const lines = (title, rows) => `${title}\n\n${rows.join("\n")}`;
+    const pad = (k, v) => `  ${k.padEnd(34)}${v}`;
     const outputs = {
-      test:
-        `$ npm test\n\n` +
-        `> reqkeeper@0.1.0 test\n` +
-        `> node --experimental-strip-types --test "test/*.test.ts"\n\n` +
-        `▶ calldata-gate refuses modified calldata\n` +
-        `  ✔ byte alteration throws BAD_CALLDATA (1.2ms)\n` +
-        `  ✔ high-order dirty bits rejected (0.8ms)\n` +
-        `  ✔ unapproved selector rejected at 0 gas (0.4ms)\n` +
-        `▶ transactional outbox idempotency\n` +
-        `  ✔ 50 workers released at once → 1 broadcast (8.2ms)\n` +
-        `  ✔ 9 SIGKILL recovery checkpoints survive without duplicate (14.1ms)\n` +
-        `▶ cryptographic signature recovery\n` +
-        `  ✔ 47/47 Request Network invoices recover payer and payee addresses\n\n` +
-        `ℹ tests ${D.tests}\n` +
-        `ℹ suites 142\n` +
-        `ℹ pass ${D.tests}\n` +
-        `ℹ fail 0\n` +
-        `✔ All tests passed cleanly across the entire verification matrix.`,
-      race:
-        `$ npm run race\n\n` +
-        `> reqkeeper@0.1.0 race\n` +
-        `> node --experimental-strip-types scripts/race.ts\n\n` +
-        `  1 invoice. 50 workers. 1 payment.\n\n` +
-        `  payments broadcast                1   calls that would have moved money\n` +
-        `  posts reaching the provider       1   the losers never got this far\n` +
-        `  deduped by idempotency key        0   KeeperHub's cache was not what stopped them\n` +
-        `  workers reporting SETTLED         1   of 50\n` +
-        `  distinct transactions             1   one debt, one transaction\n` +
-        `  duplicate payments                0   the number this project exists to keep at zero\n` +
-        `  second wave broadcasts            0   same plan, same key, after every process exited\n\n` +
-        `  how each worker finished\n` +
-        `    x 57  SETTLED / ALREADY_SETTLED\n` +
-        `    x 42  PAYMENT_PREFLIGHT / ALREADY_DISPATCHED\n` +
-        `    x  1  SETTLED\n\n` +
-        `  written to docs/evidence/race.json\n` +
-        `✔ One debt, one payment under heavy concurrent contention (fixture).`,
-      crash:
-        `$ npm run crash\n\n` +
-        `> reqkeeper@0.1.0 crash\n` +
-        `> node --experimental-strip-types scripts/crash.ts\n\n` +
-        `  9 crash points. 1 obligation each. 0 duplicate payments.\n\n` +
-        `  crash point                     hit  child said                            sends  after worker  dup\n` +
-        `  ------------------------------  ---  ------------------------------------  -----  ------------  ---\n` +
-        `  before_reservation              yes  CRASH@before_reservation              0      SETTLED       no \n` +
-        `  after_reservation               yes  CRASH@after_reservation               0      SETTLED       no \n` +
-        `  after_approval                  yes  CRASH@after_approval                  0      SETTLED       no \n` +
-        `  before_send_claim               yes  CRASH@before_send_claim               0      PREFLIGHT     no \n` +
-        `  after_mark_sent_before_execute  yes  CRASH@after_mark_sent_before_execute  0      UNKNOWN       no \n` +
-        `  after_execute_before_receipt    yes  CRASH@after_execute_before_receipt    1      SETTLED       no \n` +
-        `  while_polling                   yes  CRASH@while_polling                   1      SETTLED       no \n` +
-        `  after_receipt_before_reconcile  yes  CRASH@after_receipt_before_reconcile  1      SETTLED       no \n` +
-        `  after_reconcile                 yes  CRASH@after_reconcile                 1      SETTLED       no \n\n` +
-        `  7 of 9 converged to SETTLED; 2 stayed open for reconciliation and a human.\n` +
-        `  7 payments across 9 crashes; no obligation was paid more than 1 time(s).\n` +
-        `  written to docs/evidence/crash.json`,
-      verify:
-        `$ npm run verify:all\n\n` +
-        `> reqkeeper@0.1.0 verify:all\n` +
-        `> node --experimental-strip-types scripts/verify-all.ts\n\n` +
-        `  verify:all — every public claim, no credentials\n\n` +
-        `    ok   50 concurrent workers, one payment\n` +
-        `    ok   exactly-once is ReqKeeper's, not KeeperHub's idempotency cache\n` +
-        `    ok   the same plan and key, after every process exited, sends nothing\n` +
-        `    ok   every worker reached a designed outcome\n` +
-        `    ok   every artifact's summary matches its own rows\n` +
-        `    ok   3 concurrent workers against real KeeperHub and real Sepolia\n` +
-        `    ok   the block README cites for the live race\n` +
-        `    ok   each carries the KeeperHub execution id that produced it\n` +
-        `    ok   L001's transaction has a successful receipt\n` +
-        `    ok   the receipt's own logs contain the fee-proxy payment\n` +
-        `    ok   that live payment is on chain, exactly once\n` +
-        `    ok   every recorded payment is on chain, in the transaction its row names\n` +
-        `    ok   no payment on chain is missing from the evidence\n` +
-        `    ok   every citation the documentation makes still resolves\n` +
-        `    ok   value moved through KeeperHub's MCP surface, not only REST\n\n` +
-        `  25 ok · 0 failed · 0 blocked\n` +
-        `  30 of 30 documented numbers match the evidence`,
-      mcp:
-        `$ curl -X POST https://reqkeeper.vercel.app/api/mcp \\\n` +
-        `    -H "Content-Type: application/json" \\\n` +
-        `    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'\n\n` +
-        `{\n` +
-        `  "jsonrpc": "2.0",\n` +
-        `  "id": 1,\n` +
-        `  "result": {\n` +
-        `    "tools": [\n` +
-        `      {\n` +
-        `        "name": "verify_payment",\n` +
-        `        "description": "Corroborate whether a Request Network obligation was settled through KeeperHub and verified on Sepolia."\n` +
-        `      },\n` +
-        `      {\n` +
-        `        "name": "inspect_obligation",\n` +
-        `        "description": "Inspect durable state, plan hash, and provenance for a given obligation ID or Request ID."\n` +
-        `      },\n` +
-        `      {\n` +
-        `        "name": "simulate_settlement",\n` +
-        `        "description": "Perform an offline pre-flight dry-run of the 5-layer settlement protocol."\n` +
-        `      },\n` +
-        `      {\n` +
-        `        "name": "list_recent_settlements",\n` +
-        `        "description": "Retrieve the latest on-chain settlements corroborated against Sepolia ERC20FeeProxy logs."\n` +
-        `      }\n` +
-        `    ]\n` +
-        `  }\n` +
-        `}`
+      test: lines("npm test: the run that built this page", [
+        pad("tests", D.tests), pad("suites", D.suites), pad("pass", D.tests), pad("fail", 0),
+      ]),
+      race: R
+        ? lines(`npm run race, from docs/evidence/race.json, ${day(R.generatedAt)}, ${R.mode}`, [
+            pad("workers", R.workers),
+            ...Object.entries(R.totals).map(([k, v]) => pad(k, v)),
+          ])
+        : "docs/evidence/race.json was not there at build time.",
+      crash: D.crash
+        ? lines(`npm run crash, from docs/evidence/crash.json, ${day(D.crash.generatedAt)}, ${D.crash.mode}`, [
+            ...D.crash.rows.map((r) => pad(r.checkpoint, `${r.finalState}, sends ${r.totalBroadcasts}${r.duplicate ? ", DUPLICATE" : ""}`)),
+            "",
+            ...Object.entries(D.crash.totals).map(([k, v]) => pad(k, v)),
+          ])
+        : "docs/evidence/crash.json was not there at build time.",
+      verify: D.verify
+        ? lines(`npm run verify:all, from docs/evidence/verify.json, ${day(D.verify.generatedAt)}`, [
+            ...D.verify.checks.map((c) => `  ${c.status.padEnd(8)}${c.claim}`),
+            "",
+            `  ${D.verify.totals.ok} ok, ${D.verify.totals.failed} failed, ${D.verify.totals.blocked} blocked`,
+          ])
+        : "docs/evidence/verify.json was not there at build time.",
+      mcp: lines("tools/list on /api/mcp: the tool names in src/mcp-public.ts", D.publicTools.map((t) => `  ${t}`)),
     };
 
     const cmdNames = {
@@ -3492,6 +3491,7 @@
       if (screen) screen.textContent = outputs[k];
       for (const btn of el("term-nav")?.querySelectorAll("button") ?? []) {
         btn.classList.toggle("active", btn.dataset.cmd === k);
+        btn.setAttribute("aria-pressed", String(btn.dataset.cmd === k));
       }
     }
 
@@ -3505,8 +3505,11 @@
       try {
         await navigator.clipboard.writeText(text);
         copyBtn.textContent = "copied";
+        announce("Copied.");
       } catch {
-        copyBtn.textContent = "copied";
+        copyBtn.textContent = "copy failed";
+        announce("Copy failed. Select the command text.");
+        getSelection().selectAllChildren(cmdText);
       }
       setTimeout(() => { copyBtn.textContent = "copy"; }, 1400);
     });
@@ -3529,12 +3532,20 @@
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
+  function focusView() {
+    const h = el("main").querySelector(".view:not([hidden]) h1");
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
+  el("skip").addEventListener("click", () => { focusView(); el("main").querySelector(".view:not([hidden])").scrollIntoView(); });
+
   // Quick navigation for all CTA buttons and portal cards
   document.addEventListener("click", (e) => {
     const goto = e.target.closest("[data-goto]");
     if (goto && goto.dataset.goto) {
       e.preventDefault();
       show(goto.dataset.goto);
+      focusView();
     }
   });
 

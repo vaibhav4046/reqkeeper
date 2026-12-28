@@ -304,6 +304,7 @@ Still open (not enough budget this session):
 - `refusal_codes` tables miss eight codes emitted from policy.ts/settle.ts (security #8).
 - `docs/ARCHITECTURE.md` line-number tables are stale; the console tags two FIXTURE panels
   RECORDED and prints `44 tools` with no artifact behind it (product MEDIUM-2/3/4).
+  (28 December 2026: the two console items are fixed. The line-number tables are still open.)
 - The 46 live invoices are one generator's shape: no live `ecdsa-ethereum`, `addFee`, pending, or
   reduce-then-increase channel exists in the evidence.
 - Owner-gated: a credentialed live run so REST rows carry execution ids; rotate the ElevenLabs key.

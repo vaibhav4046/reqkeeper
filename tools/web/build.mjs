@@ -81,16 +81,20 @@ function testCount() {
     });
     const pass = /^# pass (\d+)$/m.exec(out);
     const fail = /^# fail (\d+)$/m.exec(out);
-    if (!pass) throw new Error("could not find a pass count in the TAP output");
+    const suites = /^# suites (\d+)$/m.exec(out);
+    if (!pass || !suites) throw new Error("could not find a pass count in the TAP output");
     if (fail && fail[1] !== "0") throw new Error(`${fail[1]} test(s) failing; refusing to build a page that claims otherwise`);
-    return Number(pass[1]);
+    return { tests: Number(pass[1]), suites: Number(suites[1]) };
   } catch (e) {
     // Better to fail the build than to publish a page asserting a suite state nobody checked.
     console.error(`\ntest count unavailable: ${(e).message}\n`);
     process.exit(1);
   }
 }
-const tests = testCount();
+const { tests, suites } = testCount();
+const verify = evidence("verify");
+// The tool names the hosted surface serves, read from the module that serves them.
+const { PUBLIC_TOOLS } = await import("../../src/mcp-public.ts");
 
 
 const data = {
@@ -108,6 +112,9 @@ const data = {
     .sort()
     .pop() ?? "unknown",
   tests,
+  suites,
+  verify: verify && { generatedAt: verify.generatedAt, totals: verify.totals, checks: verify.checks.map(({ claim, status }) => ({ claim, status })) },
+  publicTools: PUBLIC_TOOLS.map((t) => t.name),
   refusals,
   live,
   race,

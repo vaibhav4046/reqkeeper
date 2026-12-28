@@ -3,12 +3,14 @@
 //   npm run axe:console                       against ../web/index.html
 //   npm run axe:console -- ../docs/img       also writes one screenshot of each view there
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 
 const [shots] = process.argv.slice(2);
 const url = new URL("../web/index.html", import.meta.url).href;
 // AXE_CHANNEL=chrome or msedge uses an installed browser instead of Playwright's own.
-const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL });
+// AXE_CHROMIUM=/path/to/chrome does the same with one browser binary.
+const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM });
 const problems = [];
 let screens = 0;
 
@@ -35,32 +37,94 @@ async function check(page, name) {
 }
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 }]) {
-  const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
-  const page = await context.newPage();
-  page.on("pageerror", (e) => problems.push(`page error @${viewport.width}: ${e.message}`));
-  await page.goto(url);
+  const at = `@${viewport.width}`;
+  const open = async (options = {}, hash = "") => {
+    const context = await browser.newContext({ viewport, reducedMotion: "reduce", ...options });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => problems.push(`page error ${at}: ${e.message}`));
+    await page.goto(url + hash);
+    return page;
+  };
+
+  let page = await open();
   const view = async (name) => {
     await page.evaluate((v) => { location.hash = v; }, name);
     await page.locator(`#v-${name}`).waitFor();
   };
   for (const name of ["landing", "proof", "dash", "obl", "flow", "surf", "verify"]) {
     await view(name);
-    await check(page, `${name} @${viewport.width}`);
+    await check(page, `${name} ${at}`);
   }
-  // States that a person reaches by a click.
+  // States that a person reaches by a click or a key.
   await view("obl");
   await page.locator("#rows tbody tr").first().click();
-  await check(page, `obl row open @${viewport.width}`);
+  await check(page, `obl row open ${at}`);
+  await page.locator("#chips button", { hasText: "all" }).click();
+  await page.locator("#rows tbody tr").last().click();
+  await check(page, `obl test row, all filter ${at}`);
   await page.locator("#q").fill("no-row-has-this-text");
-  await check(page, `obl no match @${viewport.width}`);
+  await check(page, `obl no match ${at}`);
   await view("flow");
   await page.locator("#run").click();
-  await page.waitForTimeout(6000);
-  await check(page, `flow after run @${viewport.width}`);
+  await check(page, `flow after run ${at}`);
+  await page.locator("#again").click();
+  await check(page, `flow after second dispatch ${at}`);
   await view("landing");
-  for (const tab of await page.locator("#term-nav button").all()) await tab.click();
-  await check(page, `landing terminal @${viewport.width}`);
-  await context.close();
+  for (const tab of await page.locator("#term-nav button").all()) {
+    await tab.click();
+    await check(page, `landing tab ${await tab.textContent()} ${at}`);
+  }
+  for (const mode of await page.locator("#vault-modes button[data-mode]").all()) await mode.click();
+  await check(page, `landing diagram modes ${at}`);
+  await page.locator("#skip").focus();
+  await check(page, `skip link focused ${at}`);
+  await page.context().close();
+
+  // With motion on, and then paused by the button.
+  page = await open({ reducedMotion: "no-preference" });
+  await page.waitForTimeout(3000);
+  await check(page, `motion on ${at}`);
+  await page.locator("#motion").click();
+  await page.getByRole("button", { name: "Play motion" }).waitFor();
+  await check(page, `motion paused ${at}`);
+  await page.context().close();
+
+  // No JavaScript: the page must say why it is empty. axe cannot run in a page with scripts
+  // turned off, so this is the same document with its scripts removed and <noscript> opened.
+  page = await open();
+  await page.setContent(readFileSync(new URL(url), "utf8").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<(\/?)noscript>/g, "<$1div>"));
+  await page.getByText("This console needs JavaScript").waitFor();
+  await check(page, `no javascript ${at}`);
+  await page.context().close();
+
+  // The keyboard alone: every view, the portal cards, a table row and the flow buttons.
+  page = await open();
+  const press = async (selector, key = "Enter") => { await page.locator(selector).focus(); await page.keyboard.press(key); };
+  const must = async (what, fn) => { if (!(await page.evaluate(fn))) problems.push(`keyboard ${at}: ${what}`); };
+  await press('a.portal-card[data-goto="obl"]');
+  await must("a portal card does not open its view and focus the heading", () => !document.getElementById("v-obl").hidden && document.activeElement.tagName === "H1");
+  await press('#rows tbody tr[tabindex="0"]');
+  await must("Enter on a row does not fill the inspector", () => !!document.querySelector("#detail-body dl"));
+  await press('nav button[data-v="flow"]');
+  await press("#run");
+  await must("focus is lost after Run Settle", () => document.activeElement.id === "again");
+  await page.keyboard.press("Enter");
+  await must("focus is lost after Dispatch Again", () => document.activeElement.id === "reset");
+  await press('nav button[data-v="landing"]');
+  await press("#skip");
+  await must("the skip link does not reach the heading", () => document.activeElement.tagName === "H1");
+  // Tab through the whole landing view: each stop must be visible.
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const hidden = await page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return "";
+      const r = e.getBoundingClientRect();
+      return r.width && r.height && getComputedStyle(e).visibility !== "hidden" ? "" : e.outerHTML.slice(0, 80);
+    });
+    if (hidden) problems.push(`keyboard ${at}: focus on a hidden element ${hidden}`);
+  }
+  await page.context().close();
 }
 await browser.close();
 
