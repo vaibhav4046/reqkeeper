@@ -308,7 +308,7 @@ Still open (not enough budget this session):
   (28 December 2026: all three are fixed.)
 - The 46 live invoices are one generator's shape: no live `ecdsa-ethereum`, `addFee`, pending, or
   reduce-then-increase channel exists in the evidence.
-- Owner-gated: a credentialed live run so REST rows carry execution ids; rotate the ElevenLabs key.
+- Owner-gated: a credentialed live run so REST rows carry execution ids.
 
 ## Round 12b (2026-09-13) — CI was red on the last three commits, and the evidence file said so
 
