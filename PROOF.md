@@ -43,6 +43,42 @@ export REQKEEPER_PG_URL=postgres://postgres@127.0.0.1:5534/reqkeeper
 
 `npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0`.
 
+### The retry benchmark
+
+`cd reserve-once && ./gradlew bootJar && cd .. && npm run bench` (SIMULATED device)
+
+```
+  pass  the same command sent twice at the same time                        SUCCEEDED, ran 1
+  pass  50 agents send one command at the same time                         SUCCEEDED, ran 1
+  pass  the reply is lost after the device acted; 3 retries                 SUCCEEDED, ran 1
+  pass  the request is lost before the device                               NOT_EXECUTED, ran 0
+  pass  the device answers HTTP 500 after it acted                          SUCCEEDED, ran 1
+  pass  the device answers later than the send limit                        SUCCEEDED, ran 1
+  pass  the device answers 200 with a body that says nothing                SUCCEEDED, ran 1
+  pass  the device refuses                                                  REFUSED, ran 0
+  pass  one id, then the same id with another power                         HTTP 409, ran 1
+  pass  the service is killed during the send, then started                 SUCCEEDED, ran 1
+  pass  an agent loses its memory and sends an old command again, 3 times   SUCCEEDED, ran 1
+  pass  the device acts, the reply is lost, then the device forgets         UNKNOWN, ran 1
+                                    retry only    reserve once
+  commands                                 600             600
+  ran exactly once                         302             557
+  ran more than once                       298               0
+  extra runs                               501               0
+  never ran                                  0              43
+  left open for a person                     0               0
+  answers the device contradicts             0               0
+                                       p50 ms   p95 ms   p99 ms  per second
+  direct, 1 at a time                    0.24     0.39     0.75        3506
+  reserve once, 1 at a time              4.67     6.62     9.49         205
+  direct, 32 at a time                   4.93    14.56    22.71        5284
+  reserve once, 32 at a time            35.51    57.47    68.82         858
+  score: 12 of 12 scenarios; 0 of 600 commands ran twice with reserve once.
+```
+
+It ran three times. All counts were the same each time. The times changed: for example, reserve once
+at 32 at a time gave 858, 852 and 857 commands per second. The file holds the first run.
+
 ### Accessibility, both web interfaces
 
 `cd dashboard && npm run axe` against `docker compose up`, then `npm run axe:console`

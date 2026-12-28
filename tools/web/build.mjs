@@ -93,6 +93,8 @@ function testCount() {
 }
 const { tests, suites } = testCount();
 const verify = evidence("verify");
+// The retry benchmark: `npm run bench`. SIMULATED device.
+const bench = evidence("bench");
 // The tool names the hosted surface serves, read from the module that serves them.
 const { PUBLIC_TOOLS } = await import("../../src/mcp-public.ts");
 
@@ -107,7 +109,7 @@ const data = {
    * stamp from the artifacts makes a rebuild of the same commit deterministic, and says
    * something more useful than when a file was written: how fresh the evidence behind it is.
    */
-  builtAt: [live?.generatedAt, refusals?.generatedAt, race?.generatedAt, crash?.generatedAt, mcp?.generatedAt]
+  builtAt: [live?.generatedAt, refusals?.generatedAt, race?.generatedAt, crash?.generatedAt, mcp?.generatedAt, bench?.generatedAt]
     .filter(Boolean)
     .sort()
     .pop() ?? "unknown",
@@ -115,6 +117,7 @@ const data = {
   suites,
   verify: verify && { generatedAt: verify.generatedAt, totals: verify.totals, checks: verify.checks.map(({ claim, status }) => ({ claim, status })) },
   publicTools: PUBLIC_TOOLS.map((t) => t.name),
+  bench,
   refusals,
   live,
   race,

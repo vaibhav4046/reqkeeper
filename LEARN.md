@@ -93,6 +93,23 @@ template only. CI builds again and compares with `git diff --exit-code`, so it f
 
 **Five.** You changed the recipe. You did not bake the new cake.
 
+## 12. A benchmark needs a rival and a price
+
+**Engineer.** "0 duplicates" means little alone. The benchmark gives the same seeded faults to a
+plain retry loop and to reserve-once. It counts on the device, not in the client. It also reports
+what reserve-once loses: commands that never run, and time. A fixed seed makes the fault list repeat,
+so a changed count means changed code.
+
+**Five.** Two runners, the same road, the same puddles. We count who fell, and we also say who was
+slower.
+
+## 13. Why the middle time and the slow tail
+
+**Engineer.** p50 is the middle time. p99 is the time that 1 call in 100 exceeds. An average hides
+the slow calls, and a retrying agent meets them.
+
+**Five.** Most days the bus takes 5 minutes. One day it takes 20. Plan for that day too.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica

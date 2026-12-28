@@ -95,6 +95,10 @@ jobs:
           ./gradlew test bootJar --console=plain
       - name: the same race, TypeScript and Java, then kill the Java service mid-send
         run: npm run race:compare
+      # Fails on a command that ran twice, an answer the device contradicts, or a failed
+      # scenario. It does not fail on speed: a shared runner is not a benchmark machine.
+      - name: retry benchmark, 12 failure scenarios and 600 commands with seeded faults
+        run: npm run bench -- --no-write
 
   # The containers, then the accessibility check against the page they serve.
   dashboard:

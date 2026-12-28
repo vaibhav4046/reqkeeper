@@ -13,6 +13,7 @@
     "gate-a": "node --experimental-strip-types scripts/gate-a.ts",
     "race": "node --experimental-strip-types scripts/race.ts",
     "race:compare": "node --experimental-strip-types scripts/race-compare.ts",
+    "bench": "node --experimental-strip-types scripts/bench.ts",
     "test:pg": "node scripts/test-pg.mjs",
     "crash": "node --experimental-strip-types scripts/crash.ts",
     "numbers": "node --experimental-strip-types scripts/readme-numbers.ts",

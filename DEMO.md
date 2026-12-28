@@ -49,6 +49,16 @@ the command did not run. So the service does not send it again. A person decides
 `npm run race:compare` shows this. It took 90 seconds in the cloud container, so show its table in
 `PROOF.md`. Say: "The restarted service does not send again. It reads the battery's journal."
 
+## 5. The score (optional, about 70 s)
+
+```bash
+cd reserve-once && ./gradlew bootJar && cd ..
+REQKEEPER_PG_URL=postgres://user:password@127.0.0.1:5534/reqkeeper npm run bench -- --no-write
+```
+
+It needs PostgreSQL on that port, Node 24 and Java 21. Say: "A plain retry loop ran about half of
+the commands more than once. Reserve once ran none twice, and it is slower."
+
 ## Stop
 
 ```bash

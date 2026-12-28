@@ -22,6 +22,65 @@ copy at <https://reqkeeper.vercel.app> is built from `main`.
 
 ![The console: the proof view, built from the evidence files](docs/img/console.png)
 
+## Scores: an agent that retries, with and without this
+
+AI agents call tools. When a call gives no answer, they try again. They also lose their memory and
+do a job again, and two of them can get the same step. `npm run bench` does those things to a
+**SIMULATED** device that counts each run. The same seeded faults hit two clients.
+
+| 600 commands, 3 seeds, 10-step jobs | Retry only | Reserve once |
+|---|---|---|
+| ran exactly once | 302 | 557 |
+| ran more than once | **298** | **0** |
+| runs that nobody wanted | 501 | 0 |
+| never ran | 0 | 43 |
+| left open for a person | 0 | 0 |
+| answers that the device contradicts | 0 | 0 |
+
+**Failure scenarios: 12 of 12 give the correct result.** The same command twice; 50 agents at once; a
+lost reply; a lost request; HTTP 500 after the action; a late reply; an empty reply; a refusal; one
+id with two meanings; the service killed during a send; an agent that forgets; a device that forgets.
+In the last one the device did act and cannot say so. It ends as `UNKNOWN` on purpose: a person must look.
+
+**The price, measured with no fault** (one Linux cloud container, 4 CPUs, 28 December 2026):
+
+| | p50 | p95 | p99 | per second |
+|---|---|---|---|---|
+| direct, one at a time | 0.24 ms | 0.39 ms | 0.75 ms | 3506 |
+| reserve once, one at a time | 4.67 ms | 6.62 ms | 9.49 ms | 205 |
+| direct, 32 at a time | 4.93 ms | 14.56 ms | 22.71 ms | 5284 |
+| reserve once, 32 at a time | 35.51 ms | 57.47 ms | 68.82 ms | 858 |
+
+Read these numbers with their limits:
+
+- Reserve once is much slower. Each command makes durable database writes before and after the send.
+- 43 commands never ran. The service says so for each one. It does not try them again by itself. The
+  caller can send a new id.
+- The agent is a script, not a language model. This project chose the fault rates
+  ([`scripts/bench.ts`](scripts/bench.ts)). The counts repeat with the same seeds. The times do not.
+- A device that removes duplicates itself would protect the retry-only client too.
+- The caller must give one step the same id each time. A new id is a new command.
+
+Full output: [`docs/evidence/bench.json`](docs/evidence/bench.json).
+
+### Where the same rule helps in daily life
+
+Each action that must not happen two times has this problem: pay a bill, place an order, start a car
+charger, unlock a door, send a message. This repository does **not** connect to any of those. It has
+two working cases: Request invoices on the Sepolia test network, and a simulated battery.
+
+To put your own device behind the service, set `RK_COMMAND_URL` and `RK_JOURNAL_URL`. The command
+fields are those of a battery (`batteryId`, `action`, `powerKw`). Your device must do this:
+
+| Call | Your device answers |
+|---|---|
+| `POST` command, done | 2xx with `{"status":"completed","executionId":"..."}` |
+| `POST` command, not done | 422 with `{"executed":false}` |
+| `POST` after `validUntil` | It must not act. |
+| `GET` journal`/<commandKey>` | `executed`, `executionId`, `deviceTime`, `journalStartedAt` |
+
+All other answers are `UNKNOWN`. The service has no login, so keep it on a private network.
+
 ## 1 invoice. 50 workers. 1 payment.
 
 ```
@@ -146,6 +205,7 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 | Command | Result |
 |---|---|
 | `npm run race:compare` | 3 implementations, 50 callers each: 1 post, 1 run, 0 duplicates. 2 kills: no command ran twice |
+| `npm run bench` | 12 of 12 failure scenarios; 0 of 600 commands ran twice |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
 | `npm test` | 739 of 739 pass |
 | `npm run test:pg` | 727 of 727 pass on PostgreSQL |

@@ -1,0 +1,170 @@
+{
+  "generatedAt": "2026-12-28T00:56:54.421Z",
+  "mode": "SIMULATED",
+  "machine": {
+    "os": "linux 6.18.44-fc-v5796",
+    "cpus": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "node": "v24.24.0",
+    "postgres": "16.16"
+  },
+  "settings": {
+    "seeds": [
+      2026,
+      2027,
+      2028
+    ],
+    "jobs": 20,
+    "steps": 10,
+    "retries": 3,
+    "sendTimeoutMs": 1000,
+    "faults": {
+      "LOST_AFTER": 0.07,
+      "LOST_BEFORE": 0.05,
+      "ERROR_AFTER": 0.04,
+      "SLOW_AFTER": 0.03,
+      "ODD_AFTER": 0.02,
+      "REFUSE": 0.04
+    }
+  },
+  "scenarios": [
+    {
+      "name": "the same command sent twice at the same time",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "50 agents send one command at the same time",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the reply is lost after the device acted; 3 retries",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the request is lost before the device",
+      "expected": "NOT_EXECUTED, ran 0",
+      "got": "NOT_EXECUTED, ran 0",
+      "runs": 0,
+      "passed": true
+    },
+    {
+      "name": "the device answers HTTP 500 after it acted",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the device answers later than the send limit",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the device answers 200 with a body that says nothing",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the device refuses",
+      "expected": "REFUSED, ran 0",
+      "got": "REFUSED, ran 0",
+      "runs": 0,
+      "passed": true
+    },
+    {
+      "name": "one id, then the same id with another power",
+      "expected": "HTTP 409, ran 1",
+      "got": "HTTP 409, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the service is killed during the send, then started",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "an agent loses its memory and sends an old command again, 3 times",
+      "expected": "SUCCEEDED, ran 1",
+      "got": "SUCCEEDED, ran 1",
+      "runs": 1,
+      "passed": true
+    },
+    {
+      "name": "the device acts, the reply is lost, then the device forgets",
+      "expected": "UNKNOWN, ran 1",
+      "got": "UNKNOWN, ran 1",
+      "runs": 1,
+      "passed": true
+    }
+  ],
+  "longJobs": {
+    "retryOnly": {
+      "commands": 600,
+      "ranOnce": 302,
+      "ranMoreThanOnce": 298,
+      "extraRuns": 501,
+      "neverRan": 0,
+      "leftForAPerson": 0,
+      "wrongAnswers": 0
+    },
+    "reserveOnce": {
+      "commands": 600,
+      "ranOnce": 557,
+      "ranMoreThanOnce": 0,
+      "extraRuns": 0,
+      "neverRan": 43,
+      "leftForAPerson": 0,
+      "wrongAnswers": 0
+    }
+  },
+  "cost": {
+    "direct1": {
+      "requests": 500,
+      "atOnce": 1,
+      "p50Ms": 0.24,
+      "p95Ms": 0.39,
+      "p99Ms": 0.75,
+      "perSecond": 3506
+    },
+    "service1": {
+      "requests": 500,
+      "atOnce": 1,
+      "p50Ms": 4.67,
+      "p95Ms": 6.62,
+      "p99Ms": 9.49,
+      "perSecond": 205
+    },
+    "direct32": {
+      "requests": 3000,
+      "atOnce": 32,
+      "p50Ms": 4.93,
+      "p95Ms": 14.56,
+      "p99Ms": 22.71,
+      "perSecond": 5284
+    },
+    "service32": {
+      "requests": 3000,
+      "atOnce": 32,
+      "p50Ms": 35.51,
+      "p95Ms": 57.47,
+      "p99Ms": 68.82,
+      "perSecond": 858
+    }
+  }
+}

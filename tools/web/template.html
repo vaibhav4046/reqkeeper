@@ -451,6 +451,10 @@
   .pstep .id { font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
   .pstep .note { color: var(--faint); font-size: 11px; margin-top: 3px; }
   td.wrap { white-space: normal; min-width: 180px; }
+  /* Two numbers to compare must be on the screen together, on a phone too. */
+  #bench th, #bench td { white-space: normal; padding: 7px 8px; }
+  #bench td.wrap { min-width: 0; }
+  @media (max-width: 420px) { #bench th { letter-spacing: 0; } }
   td.empty span { display: inline-block; max-width: 15rem; white-space: normal; }
   td.empty { text-align: left; }
   /* Three long columns do not fit a phone, and the result was the column scrolled out of sight. */
@@ -1095,7 +1099,7 @@
           <a class="portal-card" href="#verify" data-goto="verify">
             <div class="pc-top">
               <span class="pc-title">06 / VERIFY LOCALLY</span>
-              <span class="tag ok">11 CHECKS</span>
+              <span class="tag ok" id="portal-checks">11 CHECKS</span>
             </div>
             <div class="pc-desc">Commands you can run locally to check every proof yourself. Zero API keys needed.</div>
             <div class="pc-foot">Open Verify &rarr;</div>
@@ -1124,6 +1128,16 @@
         <div class="card">
           <header>Crash Recovery<span class="mut">npm run crash</span></header>
           <div class="body" id="crash-body"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <header>Retry benchmark, SIMULATED device<span class="mut" id="bench-when"></span></header>
+        <div class="body">
+          <div class="tw" tabindex="0" role="region" aria-label="Retry benchmark, scrolls" style="max-height:none"><table id="bench"><thead><tr>
+            <th scope="col">600 commands, same faults</th><th scope="col" class="n">Retry only</th><th scope="col" class="n">Reserve once</th>
+          </tr></thead><tbody></tbody></table></div>
+          <p class="honest" id="bench-honest"></p>
         </div>
       </div>
 
@@ -2530,6 +2544,32 @@
     "produced them and not by a durable record in the store; the execution ids, transactions and blocks beside it " +
     "were read back from KeeperHub and Sepolia.";
 
+  // --- retry benchmark ----------------------------------------------------
+  const B = D.bench;
+  if (!B) {
+    el("bench-honest").textContent = "docs/evidence/bench.json was not there at build time. Run npm run bench.";
+  } else {
+    const a = B.longJobs.retryOnly;
+    const b = B.longJobs.reserveOnce;
+    const passed = B.scenarios.filter((s) => s.passed).length;
+    el("bench-when").textContent = `${passed}/${B.scenarios.length} scenarios · ${String(B.generatedAt).slice(0, 10)}`;
+    el("bench").querySelector("th").textContent = `${b.commands} commands, same faults`;
+    el("bench").tBodies[0].innerHTML = [
+      ["ran exactly once", a.ranOnce, b.ranOnce],
+      ["ran more than once", a.ranMoreThanOnce, b.ranMoreThanOnce],
+      ["never ran", a.neverRan, b.neverRan],
+      ["left open for a person", a.leftForAPerson, b.leftForAPerson],
+      ["middle time, ms (p50, one at a time)", B.cost.direct1.p50Ms, B.cost.service1.p50Ms],
+      ["commands per second (32 at a time)", B.cost.direct32.perSecond, B.cost.service32.perSecond],
+    ]
+      .map(([k, x, y]) => `<tr><td class="wrap">${k}</td><td class="n">${x}</td><td class="n">${y}</td></tr>`)
+      .join("");
+    el("bench-honest").innerHTML =
+      `<b>The price.</b> Reserve once is slower, and ${b.neverRan} commands never ran. The service says so for each one, ` +
+      `so the caller can decide. It does not try them again by itself. The agent is a script, this project chose the ` +
+      `fault rates, and the device does not remove duplicates. Run it: <code>npm run bench</code>.`;
+  }
+
   // --- verify -------------------------------------------------------------
   // The commands, what each one settles, and — only where an artifact exists — what it
   // actually produced. A row with no artifact says so rather than implying a pass.
@@ -2543,6 +2583,13 @@
       "npm run race",
       "50 workers race 1 invoice; counts broadcast vs deduplicated sends",
       R ? `${R.workers} workers → ${plural(R.totals.distinctTransactions, "transaction")}, ${R.totals.duplicates} duplicates · ${raceDate}` : none,
+    ],
+    [
+      "npm run bench",
+      "12 failure scenarios and long retried jobs against a SIMULATED device",
+      B
+        ? `${B.scenarios.filter((s) => s.passed).length}/${B.scenarios.length} scenarios, ${B.longJobs.reserveOnce.ranMoreThanOnce} of ${B.longJobs.reserveOnce.commands} ran twice · ${String(B.generatedAt).slice(0, 10)}`
+        : none,
     ],
     [
       "npm run crash",
@@ -2565,6 +2612,7 @@
     ["npm run verify:seam", "KeeperHub REST seam: probe, local codec, and gate checks", none],
     ["npm run probe:mcp", "KeeperHub MCP handshake and tool catalog inspection", none],
   ];
+  el("portal-checks").textContent = `${CMDS.length} COMMANDS`;
   // A command that is not wired in package.json yet must not be printed as if it ran.
   const wired = Array.isArray(D.scripts) ? new Set(D.scripts) : null;
   const missing = [];
