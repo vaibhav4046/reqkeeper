@@ -71,9 +71,13 @@ try {
     await check(page, `${at} nothing found`);
     // Keyboard only: clear the search, reach the button and resolve.
     await page.getByLabel("Find a request").fill("");
-    const button = page.getByRole("button", { name: /^It happened/ });
-    await button.focus();
-    const ring = await button.evaluate((b) => getComputedStyle(b).outlineStyle);
+    await page.getByLabel("Find a request").focus();
+    let ring = "not reached";
+    for (let i = 0; i < 12 && ring === "not reached"; i++) {
+      await page.keyboard.press("Tab");
+      ring = await page.evaluate(() => (document.activeElement?.textContent === "It happened" ? getComputedStyle(document.activeElement).outlineStyle : "not reached"));
+    }
+    if (ring === "not reached") problems.push(`${at}: Tab does not reach "It happened"`);
     if (ring === "none") problems.push(`${at}: no focus ring on a button`);
     if (viewport.width === 320) {
       await page.keyboard.press("Enter");
