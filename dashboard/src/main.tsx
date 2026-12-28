@@ -36,6 +36,8 @@ async function get<T>(path: string): Promise<T> {
 }
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB");
+// A UUID is cut to its first group. An id that a person typed stays whole.
+const short = (id: string) => (id.length > 24 ? id.slice(0, 8) : id);
 
 /** Power, not charge: a command shows at once. Above the middle line charges, below it discharges. */
 function Trace({ readings }: { readings: Reading[] }) {
@@ -98,7 +100,7 @@ function App() {
       const res = await fetch("/api/commands", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(`the service answered ${res.status}`);
       const command = (await res.json()) as Command;
-      setResult(`Command ${command.commandId.slice(0, 8)}: ${MEANING[command.state] ?? command.state}.`);
+      setResult(`Command ${short(command.commandId)}: ${MEANING[command.state] ?? command.state}.`);
     } catch (e) {
       // The outcome is not known here. "Send the same command again" is safe for that reason.
       setResult(`No answer: ${(e as Error).message}. Send the same command again to find out.`);
@@ -171,7 +173,7 @@ function App() {
             <tbody>
               {commands.map((c) => (
                 <tr key={c.commandId}>
-                  <td><code>{c.commandId.slice(0, 8)}</code></td>
+                  <td><code>{short(c.commandId)}</code></td>
                   <td>{c.action}</td>
                   <td>{c.powerKw.toFixed(2)}</td>
                   <td><strong className={`state ${c.state}`}>{c.state.replace("_", " ")}</strong> {MEANING[c.state]}</td>

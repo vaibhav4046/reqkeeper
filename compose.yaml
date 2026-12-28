@@ -32,6 +32,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # "up --wait" returns only when the service answers, not when its process has started.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8200/api/commands"]
+      interval: 2s
+      retries: 60
     mem_limit: 512m
 
   battery:
@@ -46,5 +51,7 @@ services:
     environment:
       RK_BATTERY_BIND: 0.0.0.0
       RK_SERVICE_URL: http://app:8200
-    depends_on: [app]
+    depends_on:
+      app:
+        condition: service_healthy
     mem_limit: 160m

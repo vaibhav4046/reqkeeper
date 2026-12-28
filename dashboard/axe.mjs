@@ -34,7 +34,8 @@ const json = (body, status = 200) => ({ status, contentType: "application/json",
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 }]) {
   const at = `@${viewport.width}`;
   const open = async (api) => {
-    const context = await browser.newContext({ viewport });
+    // A screenshot is for a person, so it is taken at twice the density.
+    const context = await browser.newContext({ viewport, deviceScaleFactor: screenshot && viewport.width === 1280 ? 2 : 1 });
     const page = await context.newPage();
     page.on("pageerror", (e) => problems.push(`page error ${at}: ${e.message}`));
     if (api) await page.route("**/api/**", api);
