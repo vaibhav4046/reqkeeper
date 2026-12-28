@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "axe": "node axe.mjs"
+    "axe": "node axe.mjs",
+    "axe:console": "node axe-console.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

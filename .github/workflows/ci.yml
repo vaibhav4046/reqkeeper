@@ -116,6 +116,9 @@ jobs:
       - name: axe
         working-directory: dashboard
         run: npm run axe
+      - name: axe on every view of the console in web/
+        working-directory: dashboard
+        run: npm run axe:console
       - if: always()
         run: docker compose logs --tail 100 && docker compose down
 

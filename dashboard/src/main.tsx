@@ -60,6 +60,8 @@ function App() {
   const [action, setAction] = useState("CHARGE");
   const [power, setPower] = useState(5);
   const [last, setLast] = useState<object>();
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let timer: number;
@@ -72,6 +74,7 @@ function App() {
       } catch (e) {
         setError(`Cannot read the service: ${(e as Error).message}`);
       }
+      setLoaded(true);
       timer = window.setTimeout(poll, 2000);
     };
     void poll();
@@ -80,6 +83,8 @@ function App() {
 
   async function send(body: object) {
     setLast(body);
+    setBusy(true);
+    setResult("");
     try {
       const res = await fetch("/api/commands", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(`the service answered ${res.status}`);
@@ -88,6 +93,8 @@ function App() {
     } catch (e) {
       // The outcome is not known here. "Send the same command again" is safe for that reason.
       setResult(`No answer: ${(e as Error).message}. Send the same command again to find out.`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -115,9 +122,9 @@ function App() {
             <div><dt>Taken at</dt><dd>{time(now.takenAt)}</dd></div>
           </dl>
         ) : (
-          <p>No readings yet. Start the simulated battery.</p>
+          <p>{loaded ? "No readings yet. Start the simulated battery." : "Loading readings…"}</p>
         )}
-        <Trace readings={readings} />
+        {readings.length > 1 && <Trace readings={readings} />}
       </section>
 
       <section aria-labelledby="send">
@@ -135,8 +142,8 @@ function App() {
             Power (kW)
             <input type="number" min="0" max="100" step="0.5" required value={power} onChange={(e) => setPower(Number(e.target.value))} />
           </label>
-          <button type="submit">Send command</button>
-          <button type="button" className="quiet" disabled={!last} onClick={() => last && void send(last)}>
+          <button type="submit" disabled={busy}>{busy ? "Sending…" : "Send command"}</button>
+          <button type="button" className="quiet" disabled={!last || busy} onClick={() => last && void send(last)}>
             Send the same command again
           </button>
         </form>
@@ -160,7 +167,7 @@ function App() {
                   <td>{time(c.updatedAt)}</td>
                 </tr>
               ))}
-              {commands.length === 0 && <tr><td colSpan={5}>No commands yet.</td></tr>}
+              {commands.length === 0 && <tr><td colSpan={5}>{loaded ? "No commands yet." : "Loading commands…"}</td></tr>}
             </tbody>
           </table>
         </div>
