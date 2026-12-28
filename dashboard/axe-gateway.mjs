@@ -71,6 +71,8 @@ try {
     await check(page, `${at} nothing found`);
     // Keyboard only: clear the search, reach the button and resolve.
     await page.getByLabel("Find a request").fill("");
+    await page.getByText(/found for/).waitFor({ state: "detached" }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector("#found").textContent === "" && document.querySelectorAll("#list li").length >= 2);
     await page.getByLabel("Find a request").focus();
     let ring = "not reached";
     for (let i = 0; i < 12 && ring === "not reached"; i++) {
@@ -79,6 +81,12 @@ try {
     }
     if (ring === "not reached") problems.push(`${at}: Tab does not reach "It happened"`);
     if (ring === "none") problems.push(`${at}: no focus ring on a button`);
+    // New traffic rebuilds the list. The keyboard user must stay where they were.
+    const before = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    await send("/orders", `page-new-${viewport.width}`, `{"n":${viewport.width}}`);
+    await page.getByText(`key page-new-${viewport.width}`).waitFor();
+    const after = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    if (!before || after !== before) problems.push(`${at}: a new request moved the keyboard focus away (${before} -> ${after})`);
     if (viewport.width === 320) {
       await page.keyboard.press("Enter");
       await page.getByText(/ 0 not known/).waitFor();

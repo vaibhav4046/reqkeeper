@@ -546,13 +546,15 @@ if(given){sessionStorage.setItem("once-token",given);history.replaceState(null,"
 let token=sessionStorage.getItem("once-token")||"";
 const headers=()=>token?{authorization:"Bearer "+token}:{};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
-let shown="",query="";
+let shown="",query="",asked=0;
 async function load(){
+  const mine=++asked;
   let res;
   try{res=await fetch("/_once/keys",{headers:headers()})}catch{$("summary").textContent="The gateway does not answer. This page tries again.";return}
   if(res.status===401){$("auth").hidden=false;$("summary").textContent="Enter the admin token to see the requests.";return}
   if(!res.ok){$("summary").textContent="Not allowed here: "+(await res.json()).detail;return}
   const data=await res.json();
+  if(mine!==asked)return;
   const unknown=data.counts.UNKNOWN||0;
   const summary=data.keys.length===0?"No requests yet.":(data.counts.DONE||0)+" done, "+unknown+" not known. "+data.metrics.replayed+" repeats answered without sending again.";
   if($("summary").textContent!==summary)$("summary").textContent=summary;
@@ -560,6 +562,7 @@ async function load(){
   let rows=data.keys,found="";
   if(query){
     const r=await (await fetch("/_once/search?q="+encodeURIComponent(query),{headers:headers()})).json();
+    if(mine!==asked)return;
     rows=r.results;
     found=rows.length?rows.length+" found for \u201c"+query+"\u201d, best first ("+r.mode+").":"Nothing found for \u201c"+query+"\u201d.";
   }
@@ -567,6 +570,7 @@ async function load(){
   const next=JSON.stringify(rows);
   if(next===shown)return;
   shown=next;
+  const held=$("list").contains(document.activeElement)?document.activeElement.getAttribute("aria-label"):null;
   $("list").replaceChildren(...rows.map((k)=>{
     const li=el("li","",k.state);
     li.append(el("span",k.state==="UNKNOWN"?"NOT KNOWN":k.state,"state"),document.createTextNode(" "+k.method+" "+k.path),el("div","key "+k.key,"note"));
@@ -578,6 +582,8 @@ async function load(){
     }
     return li;
   }));
+  // A rebuilt list must not take the keyboard user's place away.
+  if(held)[...$("list").querySelectorAll("button")].find((b)=>b.getAttribute("aria-label")===held)?.focus();
 }
 $("summary").tabIndex=-1;
 $("find").onsubmit=(e)=>{e.preventDefault();query=$("q").value.trim();shown="";load()};
