@@ -4,13 +4,17 @@
 //   npm run axe:console -- ../docs/img       also writes one screenshot of each view there
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const [shots] = process.argv.slice(2);
 const url = new URL("../web/index.html", import.meta.url).href;
 // AXE_CHANNEL=chrome or msedge uses an installed browser instead of Playwright's own.
 // AXE_CHROMIUM=/path/to/chrome does the same with one browser binary.
-const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM });
+// AXE_BROWSER=firefox or webkit runs the same check in that engine (WebKit is Safari's engine).
+const engine = process.env.AXE_BROWSER ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium" ? { channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM } : {},
+);
 const problems = [];
 let screens = 0;
 
@@ -129,5 +133,5 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 
 await browser.close();
 
 for (const problem of problems) console.log(problem);
-console.log(`axe: ${screens} console screens checked, ${problems.length} problems.`);
+console.log(`axe (${engine}): ${screens} console screens checked, ${problems.length} problems.`);
 process.exit(problems.length ? 1 : 0);

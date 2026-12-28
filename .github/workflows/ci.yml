@@ -27,6 +27,9 @@ jobs:
       - name: unit tests
         run: npm test
 
+      - name: once, the run-one-time tool
+        run: npm run test:once
+
       # No network, no credentials: deterministic fault injection against an in-memory
       # provider that counts physical sends. Exits non-zero if a case stops behaving.
       - name: refusal harness
@@ -50,12 +53,27 @@ jobs:
       # separate process, settle once, then ten replays that pay nothing. It is deterministic and
       # needs no credential, and it was broken for a whole round by a safety fix in the chain read
       # because nothing in CI ran it. A harness nobody runs is a harness that documents the past.
-      - name: agent surface end to end
-        run: npm run mcp:e2e
+      # Here the invoice is one that test keys sign, so no outside server can stop this check.
+      - name: agent surface end to end, offline invoice
+        run: npm run mcp:e2e:offline
 
       # Credential-free by construction: it imports no provider and cannot move money.
       - name: verify every public claim
         run: npm run verify:all
+
+  # The same agent surface, with a real invoice from Request's public gateway. It has its own job
+  # so that an outage there is visible by name and does not stop the checks above from running.
+  # It is not optional: when it fails, the run fails.
+  request-gateway-live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - name: agent surface end to end
+        run: npm run mcp:e2e
 
   # The same settlement store on PostgreSQL, and the same race against the Java service.
   postgres-and-java:
@@ -123,6 +141,17 @@ jobs:
       - name: axe on every view of the console in web/
         working-directory: dashboard
         run: npm run axe:console
+      # The same checks in the two other browser engines. WebKit is Safari's engine, not Safari.
+      - name: the same two checks in Firefox and WebKit
+        working-directory: dashboard
+        run: |
+          npx playwright install --with-deps firefox webkit
+          failed=0
+          for engine in firefox webkit; do
+            AXE_BROWSER=$engine npm run axe || failed=1
+            AXE_BROWSER=$engine npm run axe:console || failed=1
+          done
+          exit $failed
       - if: always()
         run: docker compose logs --tail 100 && docker compose down
 

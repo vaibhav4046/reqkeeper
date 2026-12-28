@@ -1,7 +1,8 @@
 /**
  * The agent surface, end to end, through the real binary.
  *
- *   npm run mcp:e2e
+ *   npm run mcp:e2e              reads a real invoice from Request's public gateway
+ *   npm run mcp:e2e -- --offline reads an invoice that test keys sign, from a local gateway
  *
  * Spawns `scripts/mcp-server.ts` as a child process and speaks JSON-RPC to it over stdin/stdout,
  * exactly as Claude Code or Cursor would. Nothing is imported and called directly: the thing
@@ -18,6 +19,11 @@
  * The Request read is NOT stubbed. `propose_payment` fetches the invoice from Request's public
  * gateway and re-derives the payment reference, because that is the integration this project
  * claims and a test that skips it proves the wrong thing.
+ *
+ * `--offline` is the second run, not a replacement. When Request's gateway is down, the live run
+ * fails and should. The offline run still proves the rest: the same assertions, the same server,
+ * the same invoice checks (signature, request id, reference, anchor). It proves nothing about
+ * Request's service.
  *
  * What it asserts, in order:
  *   1. the handshake works and the tool list is what the README says it is
@@ -38,6 +44,7 @@ import { createInterface } from "node:readline";
 import { KeeperHubFixture } from "./fixture-keeperhub.ts";
 import { obligationId } from "../src/identity.ts";
 import { NAMESPACE } from "../src/plan.ts";
+import { startOfflineGateway } from "./fixture-gateway.ts";
 import { Store } from "../src/store.ts";
 
 const SERVER = new URL("mcp-server.ts", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -123,7 +130,9 @@ class ServerUnderTest {
 const invoices = JSON.parse(readFileSync("docs/live-invoices.json", "utf8")) as {
   invoices: Array<{ requestId: string; paymentReference: string; payee: string; amountBaseUnits: string; feeAmount?: string; feeAddress?: string }>;
 };
-const inv = invoices.invoices[0];
+const offline = process.argv.includes("--offline") ? await startOfflineGateway(invoices.invoices[0]!.payee) : null;
+const inv = offline?.invoice ?? invoices.invoices[0]!;
+const gateway = offline?.url ?? "https://sepolia.gateway.request.network";
 
 const fx = new KeeperHubFixture();
 await fx.start();
@@ -137,10 +146,9 @@ try {
   // Read from the gateway directly rather than through `fetchInvoice`: the fixture has to be told
   // the CID as well as the anchor, because the anchor is bound to the bytes it stored, and
   // `fetchInvoice` returns the bound anchor rather than the storage location it was bound by.
-  const res = await fetch(
-    `https://sepolia.gateway.request.network/getTransactionsByChannelId?channelId=${inv.requestId}`,
-    { signal: AbortSignal.timeout(30_000) },
-  );
+  const res = await fetch(`${gateway}/getTransactionsByChannelId?channelId=${inv.requestId}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
   const body = (await res.json()) as {
     meta?: {
       storageMeta?: Array<{ ethereum?: { blockNumber?: number; transactionHash?: string; blockTimestamp?: number } }>;
@@ -172,9 +180,11 @@ const server = new ServerUnderTest({
   // not prove.
   REQKEEPER_RPC_ENDPOINTS: `${fx.rpcUrl},${fx.rpcUrlAlt}`,
   REQKEEPER_DB: dbPath,
+  // Only the offline run points the server away from Request.
+  ...(offline ? { REQUEST_GATEWAY_URL: offline.url } : {}),
 });
 
-console.log("\nMCP end to end — the real server binary, over stdin/stdout\n");
+console.log(`\nMCP end to end — the real server binary, over stdin/stdout${offline ? " (OFFLINE invoice, test keys)" : ""}\n`);
 
 const INVOICE = {
   requestId: inv.requestId,
@@ -256,6 +266,7 @@ try {
 } finally {
   await server.stop();
   await fx.stop();
+  await offline?.stop();
   // Windows holds the sqlite file open a moment after the child exits, and a cleanup that
   // cannot delete a temp directory is not a failed end-to-end run.
   try {

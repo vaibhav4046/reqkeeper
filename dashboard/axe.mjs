@@ -3,12 +3,16 @@
 //   npm run axe                                   against http://127.0.0.1:8200
 //   npm run axe -- http://127.0.0.1:8200 ../docs/img/dashboard.png
 import AxeBuilder from "@axe-core/playwright";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const [url = "http://127.0.0.1:8200", screenshot] = process.argv.slice(2);
 // AXE_CHANNEL=chrome or msedge uses an installed browser instead of Playwright's own.
 // AXE_CHROMIUM=/path/to/chrome does the same with one browser binary.
-const browser = await chromium.launch({ channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM });
+// AXE_BROWSER=firefox or webkit runs the same check in that engine (WebKit is Safari's engine).
+const engine = process.env.AXE_BROWSER ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium" ? { channel: process.env.AXE_CHANNEL, executablePath: process.env.AXE_CHROMIUM } : {},
+);
 const problems = [];
 let screens = 0;
 
@@ -97,5 +101,5 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 800 
 await browser.close();
 
 for (const problem of problems) console.log(problem);
-console.log(`axe: ${screens} screens checked, ${problems.length} problems.`);
+console.log(`axe (${engine}): ${screens} screens checked, ${problems.length} problems.`);
 process.exit(problems.length ? 1 : 0);
