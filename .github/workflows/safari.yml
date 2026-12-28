@@ -9,6 +9,14 @@ on:
   pull_request:
     paths:
       - "dashboard/**"
+      # the same axe run also reads the console under web/
+      - "web/**"
+      - ".github/workflows/safari.yml"
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/**"
+      - "web/**"
       - ".github/workflows/safari.yml"
   schedule:
     - cron: "41 6 * * 1"
