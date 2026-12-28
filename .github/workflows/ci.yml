@@ -30,6 +30,11 @@ jobs:
       - name: once, the run-one-time tool
         run: npm run test:once
 
+      # The decisions of real models, recorded once, run again against this code. Fails if the
+      # guarded tools now pay twice or pay wrong. No key and no model call.
+      - name: agent eval, replay of recorded model decisions
+        run: npm run eval:replay
+
       # No network, no credentials: deterministic fault injection against an in-memory
       # provider that counts physical sends. Exits non-zero if a case stops behaving.
       - name: refusal harness

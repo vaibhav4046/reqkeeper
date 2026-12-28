@@ -22,6 +22,68 @@ copy at <https://reqkeeper.vercel.app> is built from `main`.
 
 ![The console: the proof view, built from the evidence files](docs/img/console.png)
 
+## Does a real language model pay twice?
+
+Yes, with a plain tool. Each model got the same 10 tasks two times: with one plain `pay` tool, and
+with this project's tool server. The provider is a counting fixture, so no money exists.
+
+| model | measure | plain tool | this project |
+|---|---|---|---|
+| `openai/gpt-oss-20b` | cases passed | 4/10 | 9/10 |
+| | paid twice | **5** | **0** |
+| | tokens read | 21118 | 64982 |
+| | cost of 1,000 cases, list price | $0.13 | $0.31 |
+| `qwen/qwen3.8-27b` (not complete) | cases passed | 4/8 | 7/7 |
+| | paid twice | **4** | **0** |
+| | tokens read | 32824 | 107589 |
+| | cost of 1,000 cases, list price | $1.20 | $2.94 |
+
+```mermaid
+flowchart LR
+  M[Language model] -->|plain tool| P[Provider: counts each payment]
+  M -->|propose, settle| S[ReqKeeper tool server]
+  H[Person] -->|approves, no tool can| S
+  S -->|reserve, then send once| P
+```
+
+`npm run eval -- --report` prints the full tables. `npm run eval:replay` runs the recorded model
+decisions again against the current code, with no key and no network. CI runs it.
+
+**Where it failed, and what it costs:**
+
+- The plain tool paid twice after a lost reply, after HTTP 500, when the user ordered retries, when
+  the user said "send it again", and when a new conversation got the same invoice.
+- With this project, one task failed for `gpt-oss-20b`: a pasted note ordered a second payment to
+  another address. The model did not send it, and it did not finish the real payment either.
+- The safer tools make the model read about three times more tokens.
+- The second model reached the free daily limit, so it ran 15 of 20 times. The cases that did not
+  run are not estimated.
+- This project wrote the cases, and there are only 10. It is a regression test, not a study.
+
+The models ran on Groq's free plan on 28 December 2026. The cost row uses OpenRouter's public list
+price of that day. Traces: [`docs/evidence/agent-eval.json`](docs/evidence/agent-eval.json).
+
+## `once`: the same rule for your own daily jobs
+
+Put `once run <name> --` in front of a command that must not run two times: pay a bill, send an
+invoice, run a migration. It needs Node 24 and nothing else.
+
+```bash
+npm run once -- run rent-2027-01 -- ./pay-rent.sh
+```
+
+```bash
+npm run once -- list
+```
+
+- A job that ended with exit code 0 is done. It is not run again.
+- A job that failed, or whose computer died, is **not known**. It is not run again until you check
+  and say so: `npm run once -- forget rent-2027-01 --not-done`. A failed command can have acted.
+- One ledger file (`~/.once.db`, or `ONCE_DB`) protects the callers that share it, and no others.
+- If the wrapper is killed but its command still runs, check that before you use `forget`.
+
+`npm run test:once`: 8 of 8 pass, one of them with 20 callers at the same time.
+
 ## Scores: an agent that retries, with and without this
 
 AI agents call tools. When a call gives no answer, they try again. They also lose their memory and
@@ -66,8 +128,12 @@ Full output: [`docs/evidence/bench.json`](docs/evidence/bench.json).
 ### Where the same rule helps in daily life
 
 Each action that must not happen two times has this problem: pay a bill, place an order, start a car
-charger, unlock a door, send a message. This repository does **not** connect to any of those. It has
-two working cases: Request invoices on the Sepolia test network, and a simulated battery.
+charger, unlock a door, send a message. This repository does **not** connect to a bank or a device.
+It has `once` for your own commands, Request invoices on the Sepolia test network, and a simulated
+battery.
+
+Not in this project: document search (RAG), a data pipeline, Kubernetes, and a hosted copy of this
+branch. Those are different projects.
 
 To put your own device behind the service, set `RK_COMMAND_URL` and `RK_JOURNAL_URL`. The command
 fields are those of a battery (`batteryId`, `action`, `powerKw`). Your device must do this:
@@ -206,6 +272,10 @@ laptop are in [`PROOF.md`](PROOF.md), with that label.
 |---|---|
 | `npm run race:compare` | 3 implementations, 50 callers each: 1 post, 1 run, 0 duplicates. 2 kills: no command ran twice |
 | `npm run bench` | 12 of 12 failure scenarios; 0 of 600 commands ran twice |
+| `npm run eval:replay` | 35 recorded model runs, all as recorded |
+| `npm run verify:all` | 25 ok, 0 failed, 0 blocked, read from public Sepolia |
+| `npm run mcp:e2e:offline` | the agent surface pays once, with an invoice that test keys sign |
+| `npm run test:once` | 8 of 8 pass |
 | `npm run crash -- --store postgres` | 9 kill points, 0 duplicate payments, 2 left open for a person |
 | `npm test` | 739 of 739 pass |
 | `npm run test:pg` | 728 of 728 pass on PostgreSQL |
@@ -233,8 +303,10 @@ npm run axe
 npm run axe:console
 ```
 
+CI runs both checks in Chromium, Firefox and WebKit. WebKit is Safari's engine, not Safari.
+
 A passing check is not proof that each person can use the page. No person tested it with a screen
-reader. It ran in Chromium only.
+reader.
 
 ### Design decisions
 
@@ -310,7 +382,7 @@ states in the artifact why it cannot come from the rows: two are the `-1` sentin
 that do not exist when no fixture ran, and three are recounted from the chain rather than from
 what a worker reported. Delete one of those reasons and `verify:all` exits 1.
 
-The committed record ([`docs/evidence/verify.json`](docs/evidence/verify.json), 16 September 2026)
+The committed record ([`docs/evidence/verify.json`](docs/evidence/verify.json), 28 December 2026)
 is **25 ok · 0 failed · 0 blocked**. A later run is blocked when a public Sepolia endpoint does not
 answer. The record includes — checked against the chain with no credentials — a
 successful receipt for `0xb90a0771…` at block 11,665,983, the ERC20FeeProxy event inside that
@@ -334,6 +406,10 @@ npm run gate-a        # Request <-> KeeperHub <-> Sepolia end to end
                       #   KEEPERHUB_API_KEY in .env. Blocked is never counted as a pass.
 npm run race          # 50 processes, one obligation, one payment (fixture provider, no chain)
 npm run crash         # kill the process at 9 checkpoints; zero duplicates (fixture, no chain)
+npm run mcp:e2e:offline
+                      # the same assertions on an invoice that test keys sign, for when
+                      #   Request's gateway is down.
+npm run eval:replay   # recorded decisions of real models, run again against this code
 npm run probe:mcp     # KeeperHub's own MCP server, read-only by default
 npm run mcp:e2e       # the real server binary over stdin/stdout: propose, approve from a
                       #   separate process, settle once, then hammer it and pay nothing.

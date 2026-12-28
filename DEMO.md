@@ -59,6 +59,21 @@ REQKEEPER_PG_URL=postgres://user:password@127.0.0.1:5534/reqkeeper npm run bench
 It needs PostgreSQL on that port, Node 24 and Java 21. Say: "A plain retry loop ran about half of
 the commands more than once. Reserve once ran none twice, and it is slower."
 
+## 6. A real model, and your own job (optional, 30 s)
+
+```bash
+npm run eval -- --report
+```
+
+Say: "With a plain tool the model paid twice. With the gate it did not. It costs more tokens."
+
+```bash
+ONCE_DB=./demo-once.db npm run once -- run hello -- echo "paid"
+ONCE_DB=./demo-once.db npm run once -- run hello -- echo "paid"
+```
+
+The second call prints no "paid". It says that the job is already done.
+
 ## Stop
 
 ```bash

@@ -15,12 +15,12 @@ import { PAYEE_KEY, PAYER_KEY, addressOf, normalizedText, signAction } from "../
 
 const AMOUNT = "1000000000000000000";
 const NO_FEE = "0x0000000000000000000000000000000000000000";
-const SALT = "0ff1ce0ff1ce0001";
 // Below the fixture chain's head, so the anchor is a block that exists.
 const ANCHOR_BLOCK = 11_690_000;
 const CREATED_AT = 1_700_000_000;
 
-export async function startOfflineGateway(paymentAddress: string) {
+/** A different salt is a different invoice, with its own request id and payment reference. */
+export async function startOfflineGateway(paymentAddress: string, SALT = "0ff1ce0ff1ce0001") {
   const create = signAction(
     {
       name: "create",

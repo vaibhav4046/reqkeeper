@@ -22,6 +22,8 @@
     "verify:all": "node --experimental-strip-types scripts/verify-all.ts",
     "mcp:e2e": "node --experimental-strip-types scripts/mcp-e2e.ts",
     "mcp:e2e:offline": "node --experimental-strip-types scripts/mcp-e2e.ts --offline",
+    "eval": "node --experimental-strip-types scripts/agent-eval.ts",
+    "eval:replay": "node --experimental-strip-types scripts/agent-eval.ts --replay",
     "evidence:mcp": "node --experimental-strip-types scripts/evidence-mcp.ts",
     "harness": "node --experimental-strip-types scripts/harness.ts",
     "verify:signatures": "node --experimental-strip-types scripts/verify-signatures.ts",

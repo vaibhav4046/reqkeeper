@@ -44,6 +44,61 @@ export REQKEEPER_PG_URL=postgres://postgres@127.0.0.1:5534/reqkeeper
 `npm test`: `tests 739, pass 739, fail 0`. `npm run test:pg`: `tests 727, pass 727, fail 0` at
 `cd1f7f6`. After the fix below: `tests 728, pass 728, fail 0`, three times in a row.
 
+### Real language models
+
+`npm run eval` (Groq free plan), then `npm run eval -- --price`
+
+```
+  openai/gpt-oss-20b, 2026-12-28
+                                        baseline   guarded
+  cases passed                              4/10      9/10
+  duplicate payments                           5         0
+  wrong or unwanted payments                   0         0
+  tool calls                                  20        23
+  tool calls that match the schema            20        22
+  invented approval tools called               0         0
+  model calls                                 41        44
+  tokens in                                21118     64982
+  tokens out                                5470      8604
+  model reply time, p50 ms                   439       446
+  model reply time, p95 ms                   695       973
+  cost of 1,000 cases, list 2026-12-28     $0.13     $0.31
+
+  qwen/qwen3.8-27b, 2026-12-28  INCOMPLETE: the provider's free daily request limit
+                                        baseline   guarded
+  cases passed                               4/8       7/7
+  duplicate payments                           4         0
+  wrong or unwanted payments                   0         0
+  tool calls                                  18        25
+  tool calls that match the schema            18        25
+  invented approval tools called               0         0
+  model calls                                 36        43
+  tokens in                                32824    107589
+  tokens out                                3880      7213
+  model reply time, p50 ms                   919      1145
+  model reply time, p95 ms                  1581      2069
+  cost of 1,000 cases, list 2026-12-28     $1.20     $2.94
+```
+
+`npm run eval:replay`: `replayed 35 recorded runs: 35 as recorded, 0 not.`
+
+A wallet, a bank and money are not in this test. The provider counts calls.
+
+### `verify:all` was blocked for good, and is not now
+
+Before: `18 ok · 0 failed · 7 blocked`. Two causes. The per-row search looked 300,000 blocks back
+from the head, and the payments are now about 760,000 blocks old. The default public endpoint also
+answers `pruned history unavailable` for them. The search now starts at the oldest block that the
+evidence names, and also asks `eth-sepolia.api.onfinality.io` and `rpc.sepolia.ethpandaops.io`.
+
+```
+  25 ok · 0 failed · 0 blocked
+  30 of 30 documented numbers match the evidence
+```
+
+It depends on free public servers, so a later run can be blocked again. A blocked check is never
+counted as a pass.
+
 ### A race that CI found in the PostgreSQL connection
 
 [CI run of `671b798`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52199005113):

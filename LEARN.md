@@ -120,6 +120,25 @@ how to prove a race. Then the fix and a test.
 **Five.** You wait for the pizza and the doorbell rings. Open the door and look. It can be the
 neighbour.
 
+## 15. Test the tool with a real model, against a dumb baseline
+
+**Engineer.** A scripted test shows that the code holds. It does not show what a model does. Give a
+model the same tasks with a plain tool and with your tool, and count on the server side. Record its
+tool calls. Replaying them in CI catches a code change that breaks the guard, at no model cost. The
+replay does not test the model: a new model needs a new recording.
+
+**Five.** You give a child two cookie jars. One has a lid. Count the cookies after, not what the
+child says.
+
+## 16. A search window that moves with time
+
+**Engineer.** `verify:all` searched the last 300,000 blocks. It passed when written. The chain grew,
+the payments left the window, and it could never pass again. Anchor a search to the data (the oldest
+block the evidence names), not to "now". Public servers also delete old history, so ask one that
+keeps it, and wait when it says "slow down".
+
+**Five.** You look only in this week's mail for last year's letter.
+
 ## Interview questions
 
 1. **Why not a Redis lock?** A lock expires. A slow holder then runs beside a new holder. A replica

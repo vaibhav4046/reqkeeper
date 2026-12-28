@@ -451,6 +451,10 @@
   .pstep .id { font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
   .pstep .note { color: var(--faint); font-size: 11px; margin-top: 3px; }
   td.wrap { white-space: normal; min-width: 180px; }
+  #agents th.model { position: static; text-transform: none; letter-spacing: 0; white-space: normal; color: var(--text); font-size: 12px; }
+  #agents th, #agents td { white-space: normal; padding: 7px 8px; }
+  #agents td.wrap { min-width: 0; }
+  @media (max-width: 420px) { #agents th { letter-spacing: 0; } }
   /* Two numbers to compare must be on the screen together, on a phone too. */
   #bench th, #bench td { white-space: normal; padding: 7px 8px; }
   #bench td.wrap { min-width: 0; }
@@ -1138,6 +1142,16 @@
             <th scope="col">600 commands, same faults</th><th scope="col" class="n">Retry only</th><th scope="col" class="n">Reserve once</th>
           </tr></thead><tbody></tbody></table></div>
           <p class="honest" id="bench-honest"></p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <header>Real language models, with and without the gate<span class="mut" id="agents-when"></span></header>
+        <div class="body">
+          <div class="tw" tabindex="0" role="region" aria-label="Agent eval, scrolls" style="max-height:none"><table id="agents"><thead><tr>
+            <th scope="col">Measure</th><th scope="col" class="n">Plain tool</th><th scope="col" class="n">This project</th>
+          </tr></thead></table></div>
+          <p class="honest" id="agents-honest"></p>
         </div>
       </div>
 
@@ -2570,6 +2584,30 @@
       `fault rates, and the device does not remove duplicates. Run it: <code>npm run bench</code>.`;
   }
 
+  // --- agent eval ---------------------------------------------------------
+  const G = D.agents;
+  if (!G || !G.models.length) {
+    el("agents-honest").textContent = "docs/evidence/agent-eval.json was not there at build time. Run npm run eval.";
+  } else {
+    el("agents-when").textContent = `${G.cases} cases · ${G.models.map((m) => m.date).sort().pop()}`;
+    // One row group for each model, under a heading that spans the table: three columns fit a phone.
+    el("agents").insertAdjacentHTML("beforeend", G.models
+      .map((m) => {
+        const { baseline: a, guarded: b } = m.arms;
+        const rows = [
+          ["cases passed", `${a.passed}/${a.run}`, `${b.passed}/${b.run}`],
+          ["paid twice", a.duplicates, b.duplicates],
+          ["wrong payments", a.wrong, b.wrong],
+          ["tokens read", a.tokensIn, b.tokensIn],
+        ].map(([k, x, y]) => `<tr><td class="wrap">${k}</td><td class="n">${x}</td><td class="n">${y}</td></tr>`);
+        return `<tbody><tr><th scope="colgroup" colspan="3" class="model">${m.name}${m.complete ? "" : " (not complete)"}</th></tr>${rows.join("")}</tbody>`;
+      })
+      .join(""));
+    el("agents-honest").innerHTML =
+      "<b>Read this first.</b> The cases are few and this project wrote them. The provider is a fixture and no money exists. " +
+      "The safer tools make the model read more tokens. Run the recorded decisions again: <code>npm run eval:replay</code>.";
+  }
+
   // --- verify -------------------------------------------------------------
   // The commands, what each one settles, and — only where an artifact exists — what it
   // actually produced. A row with no artifact says so rather than implying a pass.
@@ -2590,6 +2628,11 @@
       B
         ? `${B.scenarios.filter((s) => s.passed).length}/${B.scenarios.length} scenarios, ${B.longJobs.reserveOnce.ranMoreThanOnce} of ${B.longJobs.reserveOnce.commands} ran twice · ${String(B.generatedAt).slice(0, 10)}`
         : none,
+    ],
+    [
+      "npm run eval:replay",
+      "runs the recorded decisions of real models again, against the current code",
+      G ? G.models.map((m) => `${m.name}: ${m.arms.guarded.duplicates} paid twice (plain tool: ${m.arms.baseline.duplicates}) · ${m.date}`).join("<br>") : none,
     ],
     [
       "npm run crash",

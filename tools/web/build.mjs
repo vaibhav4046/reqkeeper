@@ -95,6 +95,22 @@ const { tests, suites } = testCount();
 const verify = evidence("verify");
 // The retry benchmark: `npm run bench`. SIMULATED device.
 const bench = evidence("bench");
+// The agent eval: `npm run eval`. The counts only; the traces stay in the evidence file.
+const agentEval = evidence("agent-eval");
+const armTotals = (model, arm) => {
+  const rows = model.results.filter((x) => x.arm === arm);
+  const sum = (key) => rows.reduce((n, x) => n + Number(x.outcome[key]), 0);
+  return { run: rows.length, passed: sum("passed"), duplicates: sum("duplicates"), wrong: sum("wrong"), tokensIn: model.usage[arm].inputTokens };
+};
+const agents = agentEval && {
+  cases: agentEval.cases.length,
+  models: Object.entries(agentEval.models).map(([name, m]) => ({
+    name,
+    date: m.date,
+    complete: !m.stopped,
+    arms: { baseline: armTotals(m, "baseline"), guarded: armTotals(m, "guarded") },
+  })),
+};
 // The tool names the hosted surface serves, read from the module that serves them.
 const { PUBLIC_TOOLS } = await import("../../src/mcp-public.ts");
 
@@ -109,7 +125,7 @@ const data = {
    * stamp from the artifacts makes a rebuild of the same commit deterministic, and says
    * something more useful than when a file was written: how fresh the evidence behind it is.
    */
-  builtAt: [live?.generatedAt, refusals?.generatedAt, race?.generatedAt, crash?.generatedAt, mcp?.generatedAt, bench?.generatedAt]
+  builtAt: [live?.generatedAt, refusals?.generatedAt, race?.generatedAt, crash?.generatedAt, mcp?.generatedAt, bench?.generatedAt, ...Object.values(agentEval?.models ?? {}).map((m) => m.date)]
     .filter(Boolean)
     .sort()
     .pop() ?? "unknown",
@@ -118,6 +134,7 @@ const data = {
   verify: verify && { generatedAt: verify.generatedAt, totals: verify.totals, checks: verify.checks.map(({ claim, status }) => ({ claim, status })) },
   publicTools: PUBLIC_TOOLS.map((t) => t.name),
   bench,
+  agents,
   refusals,
   live,
   race,
