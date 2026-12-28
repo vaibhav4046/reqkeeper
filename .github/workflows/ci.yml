@@ -160,6 +160,24 @@ jobs:
       - if: always()
         run: docker compose logs --tail 100 && docker compose down
 
+  # The same accessibility rules in Safari itself. macOS runners cost nothing for a public
+  # repository. They have no Docker, so the dashboard runs against a stand-in service.
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: build the dashboard
+        working-directory: dashboard
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci && npm run build
+      - run: sudo safaridriver --enable
+      - name: axe in Safari
+        working-directory: dashboard
+        run: node axe-safari.mjs
+
   # Format and validate only. Nothing here has cloud credentials, and nothing is applied.
   terraform:
     runs-on: ubuntu-latest
