@@ -138,19 +138,31 @@ The commands took 6 seconds. The two minutes are for the talk. No person timed t
 
 ### CI
 
-[Run of `cd1f7f6`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52196531676):
-`postgres-and-java`, `dashboard` and `terraform` passed. `verify` failed at `agent surface end to
-end`:
+[Run of `dab6209`](https://github.com/vaibhav4046/reqkeeper/actions/runs/52200481506), the last
+commit that changed code: `postgres-and-java`, `dashboard` and `terraform` passed.
+
+```
+tests 728, pass 728, fail 0                                       (test:pg)
+score: 12 of 12 scenarios; 0 of 600 commands ran twice with reserve once.
+axe: 12 screens checked, 0 problems.
+axe: 44 console screens checked, 0 problems.
+```
+
+The benchmark counts in CI were the same as here: 302 and 298 for retry only; 557, 0 and 43 for
+reserve once. The times were different, because the machine is different: for example, reserve once
+at 32 at a time gave 756 commands per second in CI.
+
+`verify` failed at `agent surface end to end`, as in each run on this branch and on `main`:
 
 ```
 FAIL  propose_payment stops at AWAITING_APPROVAL — ... Request gateway answered HTTP 522
 5 check(s) FAILED.
 ```
 
-`sepolia.gateway.request.network` answered 522 from this container too. The step is not changed.
-The same step also fails on `main`. The steps before it passed: type check, 739 tests, refusal
-harness, build, "the built page must match the commit", race and crash. The step after it,
-`verify every public claim`, did not run.
+`sepolia.gateway.request.network` did not answer from this container either. The step is not changed.
+This session could not press "rerun" (HTTP 403). Each push started a new run. The steps before it
+passed: type check, 739 tests, refusal harness, build, "the built page must match the commit", race
+and crash. The step after it, `verify every public claim`, did not run.
 
 ### Not clean, and not run
 
