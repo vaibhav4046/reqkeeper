@@ -810,6 +810,31 @@
     .landing-hero { padding: 20px 14px 24px; }
     .l-sec { padding: 20px 14px 0; }
   }
+
+  /* A phone shows the headline, not the furniture: on a 375px screen the menu, links and counters
+     took 319px before the first word of content. These rules come last, to win over the ones above.
+     Nothing that a finger must hit is under 24px, and every view stays one tap away. */
+  @media (max-width: 760px) {
+    .brand { padding: 4px 10px; }
+    .mark-wrap { width: 40px; height: 35px; }
+    .rail-foot { gap: 0 14px; padding: 2px 10px; }
+    /* One line of counters. The pet would sit on top of the words, so it stays off. */
+    .strip-pet, .strip-pet-dock, .strip-fx-canvas { display: none; }
+    .stat { display: flex; align-items: baseline; gap: 7px; min-width: 0; padding: 6px 12px; }
+    .stat .k, .stat .v { min-height: 0; margin: 0; }
+    .stat .v { font-size: 11px; }
+  }
+  @media (max-width: 480px) {
+    /* Seven views in two rows of four. */
+    nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 3px 4px; }
+    nav button { justify-content: center; min-height: 32px; padding: 2px; font-size: 11px; }
+    nav button .dot { display: none; }
+    /* The network and the run date are also on the page itself. */
+    .rail-foot > div:nth-child(-n + 2) { display: none; }
+    .landing-hero { padding-top: 10px; }
+    .badge-row { gap: 4px; margin-bottom: 10px; }
+    .badge-glow, .badge-tag { padding: 1px 6px; }
+  }
 </style>
 </head>
 <body>
